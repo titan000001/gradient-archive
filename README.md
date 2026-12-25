@@ -2,6 +2,8 @@
 
 Ten colour palettes retuned as slow, glowing ambient lamps. Each lamp is a real page with its own URL, a full-viewport WebGL canvas, and an interface that quietly gets out of the way.
 
+**Live:** <https://titan000001.github.io/gradient-archive/> — every push to `main` republishes only the runtime files (`index.html`, `gradients/`, `css/`, `js/`, `assets/`) through `.github/workflows/deploy.yml`. For an upload-folder handoff, a standalone copy of those runtime files plus an agent deploy brief lives at `../gradient-archive-site/` (and `../gradient-archive-site.zip`).
+
 ## Run it
 
 ```bash
@@ -80,6 +82,7 @@ scripts/serve.mjs          tiny static server (no dependencies; honors PORT / HO
 scripts/shoot.mjs          screenshots every page for visual review
 scripts/motion.mjs         motion + brightness-stability report, optional contact sheet
 scripts/qa.mjs             behaviour + layout regression checks
+.github/workflows/deploy.yml  GitHub Pages publish (runtime files only)
 assets/                    fonts (self-hosted) and favicon
 ```
 
