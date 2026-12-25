@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Hot Oil — Gradient Archive</title>
+  <meta name="description" content="Colour caught in the film on dark water. An ambient gradient lamp made from #F8E94E, #EF2D68, #4440EC, #BA2654, #0E0719.">
+  <meta name="theme-color" content="#0E0719">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="../../assets/fonts/inter-tight-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../../assets/fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="../../css/site.css">
+</head>
+<body class="lamp-page text-light" data-lamp="hot-oil">
+  <main class="lamp" id="lamp" style="--fallback: linear-gradient(150deg, #0E0719 0%, #4440EC 20%, #0E0719 32%, #EF2D68 48%, #F8E94E 64%, #EF2D68 76%, #4440EC 100%);">
+    <canvas class="lamp-canvas" id="lampCanvas" aria-label="Animated ambient gradient: Hot Oil"></canvas>
+    <div class="lamp-vignette" aria-hidden="true"></div>
+
+    <header class="lamp-head hud">
+      <a class="brand" href="../../" aria-label="Gradient Archive — all lamps"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><span class="brand-name">Gradient Archive</span></a>
+      <div class="lamp-head-right">
+        <span class="lamp-count">09 / 10</span>
+        <a class="pill-btn glass" href="../../" aria-label="Index — all ten lamps" title="All lamps (Esc)"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="2.2" y="2.2" width="4.7" height="4.7" rx="1.1"/><rect x="9.1" y="2.2" width="4.7" height="4.7" rx="1.1"/><rect x="2.2" y="9.1" width="4.7" height="4.7" rx="1.1"/><rect x="9.1" y="9.1" width="4.7" height="4.7" rx="1.1"/></svg>Index</a>
+        <button class="icon-btn glass" id="fullscreenBtn" type="button" aria-label="Enter fullscreen" title="Fullscreen (F)"><svg class="icon-enter" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6.2 2.4H2.4v3.8M9.8 2.4h3.8v3.8M6.2 13.6H2.4V9.8M9.8 13.6h3.8V9.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg><svg class="icon-exit" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2.4 6.2h3.8V2.4M13.6 6.2H9.8V2.4M2.4 9.8h3.8v3.8M13.6 9.8H9.8v3.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      </div>
+    </header>
+
+    <section class="lamp-title hud" aria-labelledby="lampTitle">
+      <p class="eyebrow">No. 09 — Oil film</p>
+      <h1 id="lampTitle"><span class="line">Hot</span><span class="line">Oil</span></h1>
+      <p class="lamp-tagline">Colour caught in the film on dark water.</p>
+    </section>
+
+    <footer class="lamp-foot hud">
+      <div class="palette glass" role="group" aria-label="Colour palette. Select a colour to copy its hex value.">
+          <button class="swatch" type="button" data-hex="#F8E94E" aria-label="Copy #F8E94E" title="Copy #F8E94E"><span class="swatch-chip" style="--c:#F8E94E" aria-hidden="true"></span><span class="swatch-hex">#F8E94E</span></button>
+          <button class="swatch" type="button" data-hex="#EF2D68" aria-label="Copy #EF2D68" title="Copy #EF2D68"><span class="swatch-chip" style="--c:#EF2D68" aria-hidden="true"></span><span class="swatch-hex">#EF2D68</span></button>
+          <button class="swatch" type="button" data-hex="#4440EC" aria-label="Copy #4440EC" title="Copy #4440EC"><span class="swatch-chip" style="--c:#4440EC" aria-hidden="true"></span><span class="swatch-hex">#4440EC</span></button>
+          <button class="swatch" type="button" data-hex="#BA2654" aria-label="Copy #BA2654" title="Copy #BA2654"><span class="swatch-chip" style="--c:#BA2654" aria-hidden="true"></span><span class="swatch-hex">#BA2654</span></button>
+          <button class="swatch" type="button" data-hex="#0E0719" aria-label="Copy #0E0719" title="Copy #0E0719"><span class="swatch-chip" style="--c:#0E0719" aria-hidden="true"></span><span class="swatch-hex">#0E0719</span></button>
+      </div>
+      <p class="lamp-hint" aria-hidden="true">← → wander <i></i> F fullscreen <i></i> Esc index</p>
+      <nav class="lamp-nav" aria-label="Lamp navigation">
+        <a class="nav-btn glass" href="../cold-front/" data-nav="prev" aria-label="Previous lamp: Cold Front" title="Previous — Cold Front (←)"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10 3.4 5.4 8l4.6 4.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+        <span class="nav-pos"><b>09</b> / 10</span>
+        <a class="nav-btn glass" href="../under-glow/" data-nav="next" aria-label="Next lamp: Under Glow" title="Next — Under Glow (→)"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 3.4 10.6 8 6 12.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+      </nav>
+    </footer>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </main>
+
+  <script type="module" src="../../js/lamp.js"></script>
+</body>
+</html>

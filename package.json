@@ -1,0 +1,17 @@
+{
+  "name": "gradient-archive",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Ten ambient gradient lamps — slow, glowing screensavers built from ten colour palettes.",
+  "scripts": {
+    "start": "node scripts/serve.mjs",
+    "build": "node scripts/build-pages.mjs",
+    "shoot": "node scripts/shoot.mjs",
+    "motion": "node scripts/motion.mjs",
+    "qa": "node scripts/qa.mjs"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^26.3.0"
+  }
+}
