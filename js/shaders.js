@@ -280,75 +280,151 @@ vec3 render(vec2 uv, float aspect, float t){
 `,
 
   // ─────────────────────────────────────────────────────────────────── Riot
+  // A gravitationally lensed black hole slowly tearing apart a golden star,
+  // rendered entirely in Riot's five-colour palette (C0 yellow, C1 crimson,
+  // C2 electric blue, C3 royal blue, C4 deep ink) with soft, meditative motion.
   riot: `
 vec3 render(vec2 uv, float aspect, float t){
   float tt = t;
-  vec2 c = vec2((uv.x - 0.5) * aspect, uv.y - 0.5);
-  vec2 w1 = vec2(fbm(c * 1.5 + vec2(tt * 0.050, 1.3) + 2.0), fbm(c * 1.5 + vec2(5.2, -tt * 0.044) + 2.0));
-  vec2 w2 = vec2(fbm(c * 2.6 + w1 * 1.5 + vec2(-tt * 0.055, 4.0) + 5.0), fbm(c * 2.6 + w1 * 1.5 + vec2(1.7, tt * 0.048) + 5.0));
-  float n = fbm(c * 2.1 + w1 * 1.4 + vec2(tt * 0.032, -tt * 0.034) + 3.0);
-  float n2 = fbm(c * 4.4 + w2 * 1.2 + vec2(-tt * 0.034, tt * 0.020) + 8.0);
+  vec2 res = vec2(aspect, 1.0);
 
-  // ink base with a little deep blue rising through it
-  vec3 col = mix(C4, C3 * 0.55, smoothstep(0.0, 0.8, uv.y + 0.14 * (n - 0.5)));
+  // Subtle ambient breathing of the black hole & star
+  vec2 cBH = vec2(0.585 + 0.016 * sin(tt * 0.044 + 0.8), 0.545 + 0.014 * sin(tt * 0.058));
+  vec2 cStar = vec2(0.145 + 0.018 * sin(tt * 0.052 + 0.3), 0.425 + 0.020 * sin(tt * 0.041 + 1.1));
 
-  // electric blue field rolling along the top
-  vec2 cBlue = vec2(0.60 + 0.075 * sin(tt * 0.050), 0.93 + 0.020 * sin(tt * 0.074));
-  float dB = ellipse(uv, aspect, cBlue, vec2(0.92, 0.60)) + 0.32 * (w2.y - 0.5) + 0.14 * sin(uv.x * 3.5 + uv.y * 2.0 + tt * 0.15);
-  col = mix(col, C3 * 0.85, smoothstep(1.22, 0.25, dB) * 0.80);
-  col += C2 * 0.95 * smoothstep(1.05, 0.05, dB) * (0.70 + 0.42 * n);
-  // slow electric swells sliding across the blue
-  float storm = 0.5 + 0.5 * sin(uv.y * 9.0 + uv.x * 3.2 - tt * 0.20 + 2.2 * n + 0.7 * sin(uv.x * 4.0 + tt * 0.09));
-  col += (C3 * 0.20 + C2 * 0.14) * pow(storm, 3.0) * smoothstep(1.15, 0.42, dB);
+  // Local coordinates around the black hole, tilted like a floating Gargantua
+  vec2 raw = (uv - cBH) * res;
+  float tilt = -0.15 + 0.03 * sin(tt * 0.036);
+  float ct = cos(tilt), st = sin(tilt);
+  vec2 p = mat2(ct, -st, st, ct) * raw;
+  float r = length(p);
+  float ang = atan(p.y, p.x);
 
-  // a band of magenta where the blue and the heat meet
-  float px = uv.x + 0.09 * (w2.x - 0.5);
-  float py = uv.y + 0.07 * (w1.y - 0.5);
-  float pinkY = 0.62 + 0.055 * sin(tt * 0.060 + 1.0) + 0.014 * sin(uv.x * 4.0 + tt * 0.10);
-  float pinkBand = gauss(py, pinkY, 0.18) * smoothstep(0.95, 0.25, px + 0.14 * (w2.y - 0.5));
-  col += (C1 * 0.36 + C2 * 0.28) * pinkBand * (0.72 + 0.38 * n);
+  // Event horizon radius (soft, unmistakable shadow)
+  float rEH = 0.145 * (1.0 + 0.025 * sin(tt * 0.068));
 
-  // the hot body, roaming and breathing
-  vec2 cRed = vec2(0.36 + 0.055 * sin(tt * 0.056) + 0.015 * sin(tt * 0.031 + 0.4), 0.33 + 0.034 * sin(tt * 0.080 + 0.7));
-  float dR = ellipse(uv, aspect, cRed, vec2(0.52 * (1.0 + 0.05 * sin(tt * 0.062)), 0.42 * (1.0 + 0.07 * sin(tt * 0.075 + 0.6))))
-           + 0.34 * (n - 0.48) + 0.08 * sin(uv.x * 4.0 + uv.y * 2.2 - tt * 0.14);
-  float heatPulse = 0.5 + 0.5 * sin(tt * 0.075 + 0.9);
-  col = screen(col, C1 * (0.56 + 0.10 * heatPulse) * smoothstep(1.55, 0.72, dR));
+  // Gravitational lensing warp of background space & stars
+  float safeR = max(r, 0.045);
+  float lensFactor = clamp(1.0 - (rEH * rEH * 0.92) / (safeR * safeR), -0.35, 1.0);
+  vec2 lensedUv = cBH + (raw * lensFactor) / res;
 
-  float redM = smoothstep(1.06, 0.58, dR + 0.12 * (n2 - 0.5));
-  vec3 redCol = mix(C1 * 0.92, C1 * 1.12 + C0 * 0.035, smoothstep(0.90, 0.15, dR));
-  col = mix(col, redCol, redM);
-  col += C0 * (0.36 + 0.12 * heatPulse) * smoothstep(0.72, 0.05, dR) * smoothstep(0.62, 0.12, uv.y); // orange heart
-  col += C1 * 0.30 * smoothstep(0.70, 0.10, dR);
+  // Deep electric-blue & cosmic-ink backdrop (Riot's signature blue top half)
+  vec2 bgc = (lensedUv - 0.5) * res;
+  float nBg = fbm3(bgc * 1.55 + vec2(tt * 0.024, -tt * 0.020) + 2.1);
+  float nBg2 = fbm2(bgc * 3.1 + vec2(-tt * 0.028, tt * 0.016) + 5.7);
+  vec3 col = mix(C4 * 0.65, C3 * 0.62, smoothstep(0.05, 0.92, lensedUv.y + 0.14 * (nBg - 0.5)));
 
-  // the dark cavity drifting through the warm body
-  vec2 cVoid = vec2(0.57 + 0.050 * sin(tt * 0.048 + 1.0), 0.655 + 0.030 * sin(tt * 0.071));
-  float dV = ellipse(uv, aspect, cVoid, vec2(0.255 * (1.0 + 0.08 * sin(tt * 0.057 + 0.5)), 0.155 * (1.0 + 0.11 * sin(tt * 0.068 + 2.0))))
-           + 0.36 * (n - 0.48) + 0.10 * (w2.x - 0.5);
-  float voidM = smoothstep(1.04, 0.60, dV);
-  col += (C1 * 0.20 + C2 * 0.22) * exp(-pow((dV - 1.06) / 0.16, 2.0)) * (1.0 - voidM * 0.8);
-  col = mix(col, C4 * 0.50, voidM * 0.965);
+  // Rolling electric-blue nebula behind the upper sky
+  float blueField = smoothstep(1.18, 0.12, ellipse(lensedUv, aspect, vec2(0.62 + 0.05 * sin(tt * 0.04), 0.90), vec2(0.95, 0.58)));
+  col = mix(col, C3 * 0.85, blueField * 0.72);
+  col += C2 * 0.76 * blueField * (0.58 + 0.42 * nBg);
+  // Cool violet-blue cosmic wash in lower-right corner
+  col = mix(col, C3 * 0.48, smoothstep(0.75, 0.05, ellipse(uv, aspect, vec2(0.95, 0.05), vec2(0.38, 0.28))) * 0.36);
 
-  // acid-yellow core orbiting the left
-  vec2 cY = vec2(0.105 + 0.032 * sin(tt * 0.070 + 0.4), 0.455 + 0.032 * sin(tt * 0.055));
-  float dY = ellipse(uv, aspect, cY, vec2(0.17, 0.185)) + 0.38 * (w2.x - 0.48) + 0.10 * (n2 - 0.5);
-  col += (C1 * 0.25 + C0 * 0.34) * smoothstep(1.90, 0.60, dY);
-  col = mix(col, mix(C0, C1, 0.06) * 1.04, smoothstep(1.02, 0.42, dY) * 0.96);
-  col += C0 * 0.48 * smoothstep(0.55, 0.0, dY);
+  // Subtle gravitationally lensed starfield (stretches cleanly around the Einstein ring)
+  vec2 sp = lensedUv * res + vec2(tt * 0.0022, tt * 0.0008);
+  float stars = starField(sp, 26.0, 2.3, tt, 0.91, 0.042)
+              + 0.65 * starField(sp, 54.0, 7.1, tt, 0.89, 0.036);
+  float starMask = smoothstep(rEH * 1.02, rEH * 1.45, r) * (0.55 + 0.45 * smoothstep(0.20, 0.85, uv.y));
+  vec3 starCol = mix(C0, vec3(0.78, 0.88, 1.0), 0.68);
+  col += starCol * stars * 0.85 * starMask;
 
-  // a cooler violet breath in the lower-right corner
-  float cool = smoothstep(0.70, 0.05, ellipse(uv, aspect, vec2(0.94 + 0.035 * sin(tt * 0.052), 0.04 + 0.020 * sin(tt * 0.066 + 1.0)), vec2(0.32, 0.22))) * 0.30;
-  col = mix(col, C3 * 0.55, cool);
+  // Keplerian differential swirl noise along the accretion rings
+  float shear = tt * (0.28 + 0.18 / (safeR + 0.16));
+  vec2 diskCoord = vec2(p.x, p.y * 4.2);
+  float diskR = length(diskCoord);
+  float diskAng = atan(diskCoord.y, diskCoord.x);
+  // Periodic seamless spiral sampling via (cos, sin)
+  float spiralPhase = diskAng - diskR * 5.2 + shear * 0.55;
+  vec2 swirlUv = vec2(cos(spiralPhase), sin(spiralPhase)) * (1.2 + diskR * 2.2) + vec2(diskR * 2.6 - tt * 0.12, 1.7);
+  float diskNoise = fbm3(swirlUv);
+  float diskFine = fbm2(swirlUv * 2.1 + vec2(tt * 0.08, -tt * 0.06));
+  float streaks = smoothstep(0.18, 0.88, diskNoise * 0.72 + diskFine * 0.42);
 
-  // embers drifting up through the hot half
-  float embers = pow(vnoise(vec2(c.x * 7.5 - tt * 0.10, c.y * 5.2 - tt * 0.15) + 3.0), 10.0);
-  embers += 0.6 * pow(vnoise(vec2(c.x * 12.0 + 2.0, c.y * 9.0 - tt * 0.22) + 7.0), 11.0);
-  col += C0 * 0.30 * embers * smoothstep(0.16, 0.62, uv.y) * smoothstep(0.90, 0.25, uv.x);
+  // Relativistic Doppler beaming: approaching left side burns hotter yellow-white
+  float doppler = mix(0.68, 1.38, smoothstep(0.42, -0.38, p.x));
+  float heatPulse = 0.92 + 0.08 * sin(tt * 0.14 + 0.6);
 
-  // living surface
-  col *= 0.88 + 0.22 * n;
-  col += C1 * 0.09 * (n2 - 0.45);
+  // Gravitationally lensed upper & lower Einstein arches (back side of disk bent around the shadow)
+  float archShell = abs(r - rEH * 1.09);
+  float archTop = smoothstep(-0.04, 0.14, p.y) * exp(-sq(archShell / (0.042 + 0.032 * smoothstep(0.0, 0.20, p.y))));
+  float archBot = smoothstep(0.04, -0.14, p.y) * exp(-sq((r - rEH * 1.07) / 0.028));
+  float archNoise = fbm2(vec2(cos(ang * 2.0 + tt * 0.16), sin(ang * 2.0 + tt * 0.16)) * 3.2 + vec2(r * 9.0 - tt * 0.14, 3.1));
+  float archTex = 0.58 + 0.58 * archNoise;
+  vec3 archCol = mix(mix(C1 * 0.92, C2 * 0.65, 0.38), mix(C0 * 0.95, C1 * 0.85, 0.45), smoothstep(0.06, 0.008, archShell));
+  archCol = mix(archCol, mix(C1 * 0.9, C2 * 0.72, 0.55), smoothstep(-0.18, 0.26, p.x) * 0.55);
+  col += archCol * (archTop * 0.78 + archBot * 0.42) * archTex * doppler * heatPulse;
 
+  // Background half of the tilted accretion disk (occluded behind event horizon shadow)
+  float backDisk = exp(-sq((diskR - rEH * 2.55) / 0.25)) * smoothstep(0.46, 0.06, abs(p.y));
+  float wideApron = exp(-sq((r - rEH * 2.20) / 0.46)) * smoothstep(0.85, 0.0, abs(p.y) * 2.1);
+  vec3 apronCol = mix(C1 * 0.78, C2 * 0.58, smoothstep(0.15, 0.68, diskR));
+  col = screen(col, apronCol * wideApron * (0.26 + 0.20 * nBg2));
+  vec3 diskCol = mix(C1 * 1.04, C0 * 0.88, smoothstep(0.55, 0.16, diskR) * (0.45 + 0.55 * streaks));
+  diskCol = mix(diskCol, mix(C1, C2, 0.48), smoothstep(0.42, 0.78, diskR));
+  col += diskCol * backDisk * (0.48 + 0.72 * streaks) * doppler * smoothstep(-0.04, 0.16, p.y) * 0.78;
+
+  // Tidal disruption stream (star being pulled & spaghettified cleanly into the disk rim!)
+  vec2 starVec = uv - cStar;
+  float tx = clamp((uv.x - cStar.x) / max(0.01, (cBH.x - rEH * 0.75 / aspect) - cStar.x), 0.0, 1.0);
+  // Graceful inward gravitational arc connecting star's right limb to the left accretion rim
+  float streamY = mix(cStar.y, cBH.y - 0.018, pow(tx, 1.28))
+                + 0.052 * sin(tx * PI)
+                + 0.014 * (nBg2 - 0.5) * tx;
+  float streamDist = abs(uv.y - streamY);
+  float streamW = mix(0.072, 0.018, smoothstep(0.0, 0.88, tx));
+  float streamEnv = smoothstep(-0.02, 0.08, tx) * smoothstep(1.02, 0.80, tx);
+  float streamTex = fbm2(vec2(tx * 9.5 - tt * 0.28, (uv.y - streamY) * 18.0 + 2.0));
+  float streamCore = exp(-sq(streamDist / streamW)) * streamEnv * (0.58 + 0.58 * streamTex);
+  float streamGlow = exp(-sq(streamDist / (streamW * 2.2))) * streamEnv * (0.30 + 0.30 * nBg);
+  vec3 streamCol = mix(C0 * 1.10, C1 * 1.02, smoothstep(0.14, 0.86, tx));
+  col += streamCol * streamCore * 0.82 + mix(C0, C1, 0.62) * streamGlow * 0.28;
+
+  // Event Horizon Shadow — pure abyssal cosmic void, razor-clean circular silhouette
+  float ehEdge = smoothstep(rEH * 1.03, rEH * 0.94, r);
+  col = mix(col, C4 * 0.04, ehEdge * 0.995);
+
+  // Razor-crisp Einstein Photon Ring hugging the exact shadow boundary
+  float photon = exp(-sq((r - rEH * 1.025) / 0.0085)) * (0.76 + 0.24 * archNoise);
+  float photonSoft = exp(-sq((r - rEH * 1.045) / 0.024));
+  vec3 ringCol = mix(mix(C0, C1, 0.32), mix(C1, C2, 0.55), smoothstep(-0.18, 0.16, p.x));
+  col += ringCol * (photon * 0.92 + photonSoft * 0.26) * doppler;
+
+  // Sleek tilted foreground accretion disk crossing narrowly across the lower front equator
+  float bandY = p.y + 0.012;
+  float frontBand = exp(-sq(bandY / 0.022));
+  float frontSpread = smoothstep(rEH * 1.08, rEH * 1.38, abs(p.x));
+  float frontEnv = max(frontBand, frontSpread * smoothstep(0.11, -0.02, abs(bandY)));
+  float frontDisk = exp(-sq((diskR - rEH * 2.38) / 0.24)) * frontEnv * smoothstep(0.05, -0.015, p.y - 0.02);
+  // Subtle crisp equatorial band right across the front of the black sphere
+  float acrossCore = exp(-sq(bandY / 0.011)) * smoothstep(rEH * 3.4, rEH * 0.0, abs(p.x)) * (0.62 + 0.45 * streaks);
+  vec3 frontCol = mix(C1 * 1.06, C0 * 1.02, smoothstep(0.46, 0.16, diskR) * (0.48 + 0.52 * streaks));
+  frontCol = mix(frontCol, mix(C1, C2, 0.50), smoothstep(0.46, 0.80, diskR));
+  col += frontCol * frontDisk * (0.62 + 0.72 * streaks) * doppler * heatPulse;
+  col += mix(C0 * 1.15, C1 * 0.95, smoothstep(0.06, 0.34, abs(p.x))) * acrossCore * 0.88 * doppler;
+
+  // The doomed acid-yellow star on the left, softly granulated & radiating heat
+  vec2 spLocal = starVec * res;
+  float sd = length(spLocal);
+  float starR = 0.105 * (1.0 + 0.03 * sin(tt * 0.095));
+  float starGran = fbm2(spLocal * 12.0 + vec2(-tt * 0.08, tt * 0.05));
+  float starBody = smoothstep(starR * 1.16, starR * 0.50, sd + 0.016 * (starGran - 0.5));
+  float starCore = exp(-sq(sd / (starR * 0.58)));
+  float starHalo = exp(-sq(sd / (starR * 1.90))) * 0.38 + exp(-sq(sd / (starR * 3.1))) * 0.18;
+  col += mix(C1, C0, 0.45) * starHalo * (0.85 + 0.15 * heatPulse);
+  vec3 starSurf = mix(mix(C1, C0, 0.55), C0 * 1.16, smoothstep(starR * 1.05, starR * 0.24, sd));
+  starSurf *= 0.88 + 0.28 * starGran;
+  col = mix(col, starSurf, starBody * 0.94);
+  col += C0 * 0.48 * starCore * (0.90 + 0.10 * sin(tt * 0.16));
+
+  // Fine crisp embers peeling off the star & spiralling into the accretion disk
+  float eA = ang + r * 6.0 - tt * 0.24;
+  float embers = pow(vnoise(vec2(eA * 11.0, r * 36.0 + tt * 0.26)), 14.0);
+  float emberEnv = smoothstep(rEH * 1.18, rEH * 1.75, r) * smoothstep(0.62, 0.24, r);
+  col += mix(C0, C1, 0.35) * 0.55 * embers * emberEnv * doppler;
+
+  // Living gentle global texture
+  col *= 0.92 + 0.16 * nBg;
   return col;
 }
 `,
