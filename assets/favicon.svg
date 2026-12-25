@@ -1,6 +1,42 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="15" fill="#0b0b10"/>
-  <rect x="15" y="20" width="8" height="24" rx="2" fill="#f6f2ec"/>
-  <rect x="28" y="20" width="8" height="24" rx="2" fill="#f6f2ec"/>
-  <rect x="41" y="20" width="8" height="24" rx="2" fill="#f6f2ec"/>
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="45%" r="65%">
+      <stop offset="0%" stop-color="#13223b"/>
+      <stop offset="100%" stop-color="#06080f"/>
+    </radialGradient>
+    <radialGradient id="halo" cx="46%" cy="58%" r="48%">
+      <stop offset="0%" stop-color="#4dff9b" stop-opacity="0.58"/>
+      <stop offset="48%" stop-color="#2e8be8" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#06080f" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="orbGrad" x1="18%" y1="12%" x2="84%" y2="88%">
+      <stop offset="0%" stop-color="#e8fff1"/>
+      <stop offset="30%" stop-color="#4dff9b"/>
+      <stop offset="65%" stop-color="#3a86ff"/>
+      <stop offset="100%" stop-color="#8b4be8"/>
+    </linearGradient>
+    <linearGradient id="ribbon" x1="8%" y1="68%" x2="92%" y2="30%">
+      <stop offset="0%" stop-color="#00f0c8" stop-opacity="0.0"/>
+      <stop offset="28%" stop-color="#5effa8" stop-opacity="0.95"/>
+      <stop offset="62%" stop-color="#b8f7ff" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#c792ff" stop-opacity="0.0"/>
+    </linearGradient>
+    <clipPath id="orbClip">
+      <circle cx="32" cy="32" r="20"/>
+    </clipPath>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="2.2"/>
+    </filter>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#bg)"/>
+  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="15.25" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="1.5"/>
+  <circle cx="32" cy="32" r="27" fill="url(#halo)"/>
+  <g clip-path="url(#orbClip)">
+    <circle cx="32" cy="32" r="20" fill="#091326"/>
+    <ellipse cx="26" cy="40" rx="22" ry="15" fill="url(#orbGrad)" opacity="0.82" filter="url(#soft)"/>
+    <path d="M8 38 C19 25, 31 44, 43 26 C49 18, 55 24, 58 21" fill="none" stroke="url(#ribbon)" stroke-width="6.5" stroke-linecap="round" filter="url(#soft)"/>
+    <path d="M9 37 C20 26, 31 42, 43 26 C49 19, 55 24, 58 21" fill="none" stroke="url(#ribbon)" stroke-width="2.1" stroke-linecap="round"/>
+    <circle cx="24" cy="21" r="6" fill="#fffaf0" opacity="0.32" filter="url(#soft)"/>
+  </g>
+  <circle cx="32" cy="32" r="20" fill="none" stroke="rgba(255,255,255,0.34)" stroke-width="1.2"/>
 </svg>

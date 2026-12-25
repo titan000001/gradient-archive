@@ -148,7 +148,12 @@ function syncSwatches(hexes) {
     const label = button.querySelector('.swatch-hex');
     if (label) label.textContent = hex;
   });
+  lampEl.style.setProperty('--logo-a', hexes[0]);
+  lampEl.style.setProperty('--logo-b', hexes[2]);
+  lampEl.style.setProperty('--logo-c', hexes[0]);
 }
+
+syncSwatches(lamp.hex);
 
 function applyAtmosphere(persist = false) {
   if (!atmCfg || !atmState) return;

@@ -27,7 +27,7 @@ const ICONS = {
     '<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.2 4.2 11.8 11.8M11.8 4.2 4.2 11.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
 };
 
-const MARK = '<span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>';
+const MARK = '<span class="mark" aria-hidden="true"><i class="mark-orb"></i><i class="mark-arc"></i><i class="mark-spec"></i></span>';
 
 const FALLBACKS = {
   'first-light': (c) => `linear-gradient(173deg, ${c[4]} 0%, ${c[3]} 27%, ${c[2]} 50%, ${c[1]} 72%, ${c[0]} 90%, ${c[1]} 100%)`,
@@ -178,21 +178,21 @@ function buildLamp(lamp, index) {
 
   const atmospherePanel = lamp.atmosphere
     ? (() => {
-        const atm = lamp.atmosphere;
-        const palButtons = atm.palettes
+      const atm = lamp.atmosphere;
+      const palButtons = atm.palettes
+        .map(
+          (p) =>
+            `          <button class="atm-pal${p.id === atm.palettes[0].id ? ' is-active' : ''}" type="button" data-atm-palette="${p.id}" aria-pressed="${p.id === atm.palettes[0].id ? 'true' : 'false'}" title="${p.name}"><span class="atm-pal-dots" aria-hidden="true">${p.hex.slice(0, 4).map((h) => `<i style="--c:${h}"></i>`).join('')}</span><span class="atm-pal-name">${p.name}</span></button>`,
+        )
+        .join('\n');
+      const chipGroup = (key, items) =>
+        items
           .map(
-            (p) =>
-              `          <button class="atm-pal${p.id === atm.palettes[0].id ? ' is-active' : ''}" type="button" data-atm-palette="${p.id}" aria-pressed="${p.id === atm.palettes[0].id ? 'true' : 'false'}" title="${p.name}"><span class="atm-pal-dots" aria-hidden="true">${p.hex.slice(0, 4).map((h) => `<i style="--c:${h}"></i>`).join('')}</span><span class="atm-pal-name">${p.name}</span></button>`,
+            (item) =>
+              `          <button class="atm-chip${item.index === 0 ? ' is-active' : ''}" type="button" data-atm-${key}="${item.id}" aria-pressed="${item.index === 0 ? 'true' : 'false'}">${item.name}</button>`,
           )
           .join('\n');
-        const chipGroup = (key, items) =>
-          items
-            .map(
-              (item) =>
-                `          <button class="atm-chip${item.index === 0 ? ' is-active' : ''}" type="button" data-atm-${key}="${item.id}" aria-pressed="${item.index === 0 ? 'true' : 'false'}">${item.name}</button>`,
-            )
-            .join('\n');
-        return `
+      return `
     <aside class="atmosphere-panel glass" id="atmospherePanel" aria-label="Atmosphere controls" hidden>
       <div class="atm-head">
         <span class="atm-title">Atmosphere</span>
@@ -240,7 +240,7 @@ ${chipGroup('motion', atm.motions)}
         </div>
       </div>
     </aside>`;
-      })()
+    })()
     : '';
 
   return `${head({

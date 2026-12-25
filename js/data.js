@@ -105,18 +105,27 @@ export const LAMPS = [
           hex: ['#FFE8B3', '#7CE8C6', '#E88D67', '#35496E', '#111626'],
           fringe: '#FFA46E',
         },
+        {
+          id: 'iceland',
+          name: 'Iceland',
+          tagline: 'Electric green ribbons folding over a cobalt sky.',
+          hex: ['#4DFF9B', '#12D67F', '#0C87A8', '#0B3E8C', '#061530'],
+          fringe: '#00F0C8',
+        },
       ],
       views: [
         { id: 'macro', name: 'Intimate', index: 0 },
         { id: 'wide', name: 'Wide Arc', index: 1 },
         { id: 'corona', name: 'Corona', index: 2 },
         { id: 'sweep', name: 'Sweep', index: 3 },
+        { id: 'ribbon3d', name: 'Ribbon 3D', index: 4 },
       ],
       landscapes: [
         { id: 'sky', name: 'Pure Sky', index: 0 },
         { id: 'lake', name: 'Mirror Lake', index: 1 },
         { id: 'ridge', name: 'Misty Ridge', index: 2 },
         { id: 'boreal', name: 'Boreal Mist', index: 3 },
+        { id: 'plateau', name: 'Plateau', index: 4 },
       ],
       motions: [
         { id: 'drift', name: 'Slow Drift', index: 0 },

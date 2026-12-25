@@ -440,6 +440,93 @@ float aurora(vec2 uv, float aspect, float yc, float width, float t, float seed, 
   return body * rays * tails;
 }
 
+// Smooth 3D folded ribbon field: traces continuous, sinuous Icelandic S-bend
+// and hairpin aurora sheets on the overhead sky plane (bx, bz) with fine
+// vertical curtain rays — zero slice striping and guaranteed rich cobalt sky
+// contrast between sweeping glowing ribbons.
+float ngRibbonMask(vec2 p, float t, float var, float waveMul, float widthBreath, float counter, out float rayOut){
+  float vp = var * TAU;
+  // Subtle organic warp so ribbons curve organically rather than looking geometric
+  vec2 w = vec2(
+    0.16 * sin(p.y * 1.1 + t * 0.045 + vp * 0.6),
+    0.18 * sin(p.x * 1.25 - t * 0.040 + vp * 0.8)
+  );
+  vec2 pw = p + w + 0.14 * (fbm3(p * 0.72 + vec2(t * 0.018, var * 2.1)) - 0.5);
+
+  // Main sweeping curtain: dramatic Iceland S-bend entering left-mid, dipping into a
+  // glowing hairpin near lower-centre, then soaring up to the upper-right sky.
+  float mainY = 1.62
+              - 0.42 * pw.x
+              + (0.58 + 0.16 * sin(vp * 0.9)) * sin(pw.x * 1.55 + 0.55 + t * 0.032 + vp * 0.7)
+              + 0.24 * waveMul * sin(pw.x * 3.1 - 0.9 - t * 0.048 * counter + vp * 1.1);
+  float dMain = abs(pw.y - mainY);
+  // Crisp bright core ridge + refined glowing halo apron so rich cobalt sky breathes between folds
+  float mainWidth = (0.115 + 0.025 * sin(pw.x * 2.1 + t * 0.05)) * widthBreath;
+  float rMain = exp(-pow(dMain / mainWidth, 1.9)) * 1.12 + exp(-pow(dMain / (mainWidth * 2.3), 1.6)) * 0.17;
+
+  // Secondary lower hairpin loop coiled cleanly beneath/across the main ribbon
+  float subY = 2.52
+             + 0.26 * pw.x
+             + (0.48 + 0.14 * cos(vp * 0.8)) * sin(pw.x * 2.05 + 2.3 - t * 0.042 * counter + vp * 0.9)
+             + 0.18 * waveMul * sin(pw.x * 3.8 + 1.1 + t * 0.055);
+  float dSub = abs(pw.y - subY);
+  float subWidth = (0.112 + 0.022 * cos(pw.x * 2.4 - t * 0.04)) * widthBreath;
+  float rSub = exp(-pow(dSub / subWidth, 1.9)) * 0.92 + exp(-pow(dSub / (subWidth * 2.3), 1.6)) * 0.14;
+  float subFade = smoothstep(-1.4, -0.35, pw.x) * smoothstep(2.2, 0.85, pw.x);
+
+  // Broad upper-left distant veil echoing the photo's soft drifting arc
+  float veilY = 1.08 + 0.55 * pw.x + 0.22 * sin(pw.x * 1.7 + 1.4 + t * 0.028 + vp * 0.5);
+  float dVeil = abs(pw.y - veilY);
+  float rVeil = exp(-pow(dVeil / 0.24, 1.8)) * 0.28 * smoothstep(1.1, -0.15, pw.x);
+
+  // Fine silky magnetic-field ray striations travelling along the ribbon length
+  float rayNoise = fbm(vec2(pw.x * 6.5 + pw.y * 1.4 + t * 0.065 + var * 5.0, pw.y * 1.8 - t * 0.02));
+  float rays = 0.62 + 0.58 * smoothstep(0.28, 0.78, rayNoise);
+  rayOut = rays;
+
+  return max(max(rMain, rSub * subFade), rVeil);
+}
+
+vec4 evalRibbon3D(vec3 ro, vec3 rd, float t, float var, float waveMul, float widthBreath, float counter,
+                  vec3 P0, vec3 P1, vec3 P2, vec3 P3, vec3 PFR, float dither){
+  vec3 accCol = vec3(0.0);
+  float accA = 0.0;
+  // Integrate smoothly from low bright hairpin edge (h=0.88) upward into tall
+  // silky translucent curtains (h=1.92) along Earth's vertical field lines.
+  const int STEPS = 20;
+  for (int i = 0; i < STEPS; i++) {
+    float fi = (float(i) + dither * 0.85) / float(STEPS);
+    // Perspective plane height above camera
+    float planeH = mix(0.86, 2.05, pow(fi, 1.25));
+    float rayY = max(rd.y, 0.035) + 0.14;
+    float dist = planeH / rayY;
+    vec3 pos = ro + rd * dist;
+    vec2 p = vec2(pos.x * 0.62, pos.z * 0.56);
+
+    float rays = 1.0;
+    float dens = ngRibbonMask(p, t, var, waveMul, widthBreath, counter, rays);
+    // Smooth vertical curtain envelope: razor-bright glowing base -> silky fade upward
+    float vEnv = smoothstep(0.0, 0.09, fi) * pow(1.0 - fi, 1.38);
+    // Subtle perspective distance fade so horizon curves gently into mist
+    float dFade = exp(-max(0.0, dist - 2.6) * 0.16);
+    float d = dens * vEnv * dFade * rays;
+
+    // Altitude-mapped glow: electric core neon/P0 + fringe at low hairpin edge,
+    // cooling through P1/P2 into royal blue/P3 at the tall translucent tops.
+    vec3 lowCol = mix(P0 * 1.26, PFR * 0.90, 0.16);
+    vec3 midCol = mix(P1 * 1.06, P0 * 0.65, 0.34);
+    vec3 topCol = mix(P2 * 0.72, P3 * 0.50, 0.55);
+    vec3 c = mix(lowCol, midCol, smoothstep(0.04, 0.42, fi));
+    c = mix(c, topCol, smoothstep(0.36, 0.95, fi));
+
+    float stepW = d * (1.0 / float(STEPS)) * 5.2;
+    accCol += c * stepW * (1.0 - accA * 0.42);
+    accA = clamp(accA + stepW * 0.72, 0.0, 0.95);
+  }
+  accCol *= smoothstep(0.01, 0.18, rd.y + 0.06);
+  return vec4(accCol, accA);
+}
+
 // Evaluate just the sky/aurora field at normalized uvSky, parameterized by
 // palette, view perspective, and motion preset so Mirror Lake can reflect the
 // exact same living light cleanly.
@@ -576,8 +663,52 @@ vec3 evalNorthSky(vec2 uvIn, float aspect, float tt, float var, float vp,
     return col;
   }
 
+  // View mode 4: Ribbon 3D — ray-marched volumetric folded aurora curtains (Icelandic style)
+  if (viewMode > 3.5) {
+    // Perspective ray direction tilted gently upward so horizon sits cleanly low
+    float fovFactor = clamp(fovScale * 0.72, 0.55, 1.65);
+    vec2 sp = (uvIn - vec2(0.5, 0.08)) * vec2(aspect, 1.0);
+    vec3 rd = normalize(vec3(sp.x * fovFactor, (sp.y - 0.10) * fovFactor * 0.88 + 0.09, 1.0));
+    // Subtle slow head tilt / pan breathing
+    float yaw = 0.08 * sin(tt * 0.032 + vp) + 0.16 * sin(vp * 0.65);
+    float cy = cos(yaw), sy = sin(yaw);
+    rd.xz = mat2(cy, -sy, sy, cy) * rd.xz;
+    vec3 ro = vec3(0.0, 0.0, 0.0);
+
+    // Deep rich sapphire-cobalt night sky so neon aurora ribbons pop sharply
+    float skyGrad = clamp(rd.y * 1.55, 0.0, 1.0);
+    vec3 col = mix(P3 * 0.68, P4 * 0.44, smoothstep(0.0, 0.85, skyGrad));
+    // Electric cyan/teal airglow hugging just above the distant mountain horizon
+    col += mix(P2, PFR, 0.30) * 0.22 * exp(-pow(max(rd.y, 0.0) / 0.15, 2.0));
+    float skyGlow = 0.5 + 0.5 * fbm3(vec2(rd.x * 1.6 + var * 2.0, rd.y * 2.0 + tt * 0.01));
+    col += P3 * 0.18 * skyGlow * smoothstep(0.02, 0.52, rd.y);
+
+    // Dense crisp starfield visible behind & through translucent aurora veils
+    vec2 starCoord = rd.xz / max(rd.y + 0.32, 0.12) * 0.9 + vec2(tt * 0.0018 + var * 4.5, var * 2.3);
+    float stars = starField(starCoord, 22.0, 1.7 + var * 9.0, tt, 0.88, 0.044)
+                + 0.72 * starField(starCoord, 46.0, 5.3 + var * 13.0, tt, 0.86, 0.036)
+                + 0.45 * starField(starCoord, 82.0, 8.1 + var * 17.0, tt, 0.89, 0.032);
+    vec3 starTint = mix(P0, vec3(0.80, 0.91, 1.0), 0.78);
+    float starFade = smoothstep(0.02, 0.24, rd.y);
+    col += starTint * stars * 1.10 * starFade;
+
+    // 3D volumetric aurora ribbons with subtle hash dither to prevent slice banding
+    float dither = hash21(uvIn * u_res * 0.5 + fract(tt * 0.01));
+    vec4 aur = evalRibbon3D(ro, rd, t * 0.85, var, waveMul, widthBreath, counter, P0, P1, P2, P3, PFR, dither);
+    // Keep sky rich between folds: only dim directly inside bright opaque cores
+    float alpha = clamp(aur.a * 0.62, 0.0, 0.78);
+    col = col * (1.0 - alpha * 0.55) + aur.rgb * lumBreath;
+
+    // Faint dark wispy low clouds hugging the far-right horizon
+    float cloudMask = smoothstep(0.54, 0.88, uvIn.x) * exp(-pow((uvIn.y - 0.19) / 0.048, 2.0));
+    float cloudTex = smoothstep(0.46, 0.74, fbm3(vec2(uvIn.x * 8.5 - tt * 0.014, uvIn.y * 22.0 + 1.3)));
+    col = mix(col, P4 * 0.42, cloudMask * cloudTex * 0.58);
+
+    return col;
+  }
+
   // View mode 3: Diagonal Sweep — dramatic tilted perspective curtains
-  if (viewMode > 2.5) {
+  if (viewMode > 2.5 && viewMode < 3.5) {
     float slant = 0.42 + 0.14 * sin(vp * 0.8);
     float uBase = (uv.y - 0.48) + slant * (uv.x - 0.5);
     vec2 suv = vec2(uv.x + 0.18 * uBase, 0.5 + uBase);
@@ -754,7 +885,7 @@ vec3 render(vec2 uvIn, float aspect, float t){
   }
 
   // Landscape 3: Boreal Mist — tapered Lapland spruce silhouettes rising out of glowing ground fog
-  if (landscape > 2.5) {
+  if (landscape > 2.5 && landscape < 3.5) {
     float xa = uvIn.x * aspect + var * 2.3;
     float hill = 0.128 + 0.048 * sin(xa * 1.35 + 0.7) + 0.030 * fbm3(vec2(xa * 1.8 + 1.2, 3.1));
     // Tapered organic conifer spires (inverted power cusps instead of rounded bumps)
@@ -770,6 +901,58 @@ vec3 render(vec2 uvIn, float aspect, float t){
     col += mix(P2 * 0.28, P1 * 0.26, 0.5) * fogBand;
     col = mix(col, mix(P4 * 0.22, P3 * 0.18, 0.20 * fogBand), treeMask * 0.94);
     col += mix(P1, PFR, 0.32) * 0.09 * smoothstep(hill - 0.03, hill + 0.06, uvIn.y) * treeMask * fogBand;
+  }
+
+  // Landscape 4: Plateau — Icelandic flat-topped basalt table mountain + warm distant horizon flare
+  if (landscape > 3.5) {
+    float x = uvIn.x;
+    float y = uvIn.y;
+    // Slight natural horizon tilt matching a wide-angle field photograph
+    float groundLine = 0.132 - 0.034 * x + 0.005 * sin(x * 5.2 + 0.6);
+
+    // Flat-topped central plateau (x ≈ 0.22..0.56) dropping into lower coastal range on the right
+    float leftEdge = smoothstep(0.21, 0.255, x);
+    float rightDrop = smoothstep(0.59, 0.52, x);
+    float plateauTop = leftEdge * rightDrop * 0.062;
+    float eastRange = smoothstep(0.54, 0.62, x) * (0.038 + 0.016 * fbm3(vec2(x * 11.0 + 1.4, 2.1)));
+    float farPeak = smoothstep(0.88, 0.96, x) * 0.022;
+    float micro = (fbm3(vec2(x * 22.0 + 3.2, 4.7)) - 0.5) * 0.009 * smoothstep(0.20, 0.26, x);
+    float mtnH = groundLine + plateauTop + eastRange + farPeak + micro;
+
+    // Subtle snow/cliff face illumination catching the cold aurora sky above
+    float mtnMask = smoothstep(mtnH + 0.004, mtnH - 0.003, y);
+    float slopeGrad = clamp((y - groundLine) / max(0.01, mtnH - groundLine), 0.0, 1.0);
+    float cliffTex = smoothstep(0.42, 0.78, fbm3(vec2(x * 28.0 + 1.1, y * 44.0 + 2.3)));
+    vec3 mtnCol = mix(P4 * 0.34, mix(P3 * 0.42, P2 * 0.36, 0.45), cliffTex * slopeGrad * 0.52);
+    // Faint rim light along the flat table-top crest
+    float crestRim = exp(-pow((y - mtnH) / 0.009, 2.0)) * smoothstep(0.20, 0.26, x);
+    col = mix(col, mtnCol, mtnMask * 0.97);
+    col += mix(P2, P1, 0.38) * 0.14 * crestRim;
+
+    // Dark rolling tundra foreground plain below the mountain base
+    float plainMask = smoothstep(groundLine + 0.005, groundLine - 0.004, y);
+    float grassTex = fbm3(vec2(x * aspect * 10.0 + 2.0, y * 36.0 + 1.5));
+    vec3 plainCol = P4 * (0.16 + 0.09 * grassTex) + P1 * 0.025 * grassTex * smoothstep(0.0, groundLine, y);
+    col = mix(col, plainCol, plainMask * 0.985);
+
+    // Signature tiny warm amber-white distant light flare at the left foot of the plateau
+    vec2 flarePos = vec2(0.265, groundLine + 0.010);
+    vec2 fp = vec2((x - flarePos.x) * aspect, y - flarePos.y);
+    float fd = length(fp);
+    float pulse = 0.93 + 0.07 * sin(tt * 0.65);
+    vec3 warmCore = vec3(1.0, 0.95, 0.80);
+    vec3 warmHalo = vec3(1.0, 0.38, 0.08);
+    // Crisp white-hot pinpoint + tight orange bloom + subtle horizontal flare
+    float core = exp(-fd * 145.0) * 1.45;
+    float halo = exp(-fd * 34.0) * 0.58 + exp(-fd * 10.5) * 0.16;
+    float streakH = exp(-abs(fp.y) * 210.0) * exp(-abs(fp.x) * 12.0) * 0.48;
+    float streakD1 = exp(-abs(fp.x * 0.72 + fp.y * 0.69) * 185.0) * exp(-fd * 18.0) * 0.18;
+    float streakD2 = exp(-abs(fp.x * 0.72 - fp.y * 0.69) * 185.0) * exp(-fd * 18.0) * 0.18;
+    col += (warmCore * (core + streakH * 0.50) + warmHalo * (halo + streakH * 0.55 + streakD1 + streakD2)) * pulse;
+    // Tiny warm distant speck on the far right coast for scale
+    vec2 speckPos = vec2(0.885, groundLine + 0.008);
+    float sd2 = length(vec2((x - speckPos.x) * aspect, y - speckPos.y));
+    col += warmCore * exp(-sd2 * 180.0) * 0.85 + warmHalo * exp(-sd2 * 52.0) * 0.25;
   }
 
   return col;
