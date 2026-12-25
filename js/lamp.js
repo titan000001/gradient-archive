@@ -14,8 +14,8 @@ const pad2 = (n) => String(n).padStart(2, '0');
 
 const renderer = new LampRenderer(canvas, {
   index: lampIndex,
-  maxDpr: 1.35,
-  maxPixels: 2700000,
+  maxDpr: 1.25,
+  maxPixels: 2073600,
 });
 renderer.start();
 
@@ -416,11 +416,15 @@ function quietDown() {
   hideTimer = window.setTimeout(hideHud, 900);
 }
 
+let lastMoveWake = 0;
 window.addEventListener('pointermove', (event) => {
-  // Waking on every tiny move is fine; hovered HUD controls keep themselves visible.
+  // Waking on every tiny move is fine; throttle timer churn while HUD is visible.
   if (event.pointerType === 'touch') return;
+  const now = performance.now();
+  if (!uiHidden && !lampEl.classList.contains('ui-hidden') && now - lastMoveWake < 250) return;
+  lastMoveWake = now;
   wake();
-});
+}, { passive: true });
 window.addEventListener('pointerdown', () => wake());
 window.addEventListener('keydown', () => wake());
 window.addEventListener('focusin', () => wake());
@@ -599,6 +603,11 @@ window.addEventListener('pageshow', () => {
     traveling = false;
   }, 720);
   wake();
+});
+
+// Free WebGL buffers/programs when leaving the page (preserve for bfcache).
+window.addEventListener('pagehide', (event) => {
+  if (!event.persisted) renderer.destroy();
 });
 
 // Expose a tiny handle for debugging / screenshot tooling.

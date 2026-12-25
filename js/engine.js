@@ -74,7 +74,7 @@ export class LampRenderer {
       stencil: false,
       premultipliedAlpha: false,
       preserveDrawingBuffer: false,
-      powerPreference: 'high-performance',
+      powerPreference: 'default',
     };
     try {
       this.gl = this.canvas.getContext('webgl2', attributes) || this.canvas.getContext('webgl', attributes);
@@ -250,17 +250,18 @@ export class LampRenderer {
     const next = Math.min(1, Math.max(0, Number(value) || 0));
     if (next === this.variation) return;
     this.variation = next;
-    this.draw();
+    // Skip redundant synchronous render if the rAF loop is already running
+    if (!this.raf) this.draw();
   }
 
   /**
    * Set optional atmosphere uniforms (palettes, FOV, perspective view,
-   * landscape anchor, motion preset). Redraws immediately including under
-   * prefers-reduced-motion so controls always give live feedback.
+   * landscape anchor, motion preset). Redraws immediately when paused or
+   * under prefers-reduced-motion so controls always give live feedback.
    */
   setAtmosphere(next) {
     this.atmosphere = next || null;
-    this.draw();
+    if (!this.raf) this.draw();
   }
 
   _shouldRun() {
@@ -297,7 +298,7 @@ export class LampRenderer {
     if (rawDt > 0 && rawDt < 0.2) {
       this.perfAccum += rawDt;
       this.frames += 1;
-      if (this.frames >= 64) {
+      if (this.frames >= 32) {
         const avg = this.perfAccum / this.frames;
         this.perfAccum = 0;
         this.frames = 0;

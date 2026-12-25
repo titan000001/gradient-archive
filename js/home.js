@@ -18,8 +18,8 @@ function fallbackFor(lamp) {
 
 const renderer = new LampRenderer(canvas, {
   index: 0,
-  maxDpr: 1.35,
-  maxPixels: 2200000,
+  maxDpr: 1.25,
+  maxPixels: 1800000,
 });
 renderer.start();
 

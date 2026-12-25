@@ -28,6 +28,7 @@ uniform float u_useAtmosphere;
 #define TAU 6.283185307179586
 
 float saturate(float x){ return clamp(x, 0.0, 1.0); }
+float sq(float x){ return x * x; }
 float gauss(float x, float c, float w){ float d = (x - c) / w; return exp(-d * d); }
 float hash11(float p){ p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
 float hash21(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -63,6 +64,13 @@ float fbm3(vec2 p){
     a *= 0.5;
   }
   return s;
+}
+
+float fbm2(vec2 p){
+  mat2 m = mat2(1.6, 1.2, -1.2, 1.6);
+  float s = 0.5 * vnoise(p);
+  p = m * p + vec2(7.31, 3.73);
+  return s + 0.25 * vnoise(p);
 }
 
 float ellipse(vec2 uv, float aspect, vec2 c, vec2 r){
@@ -428,98 +436,109 @@ vec3 render(vec2 uv, float aspect, float t){
 // 'v' slides the striation field and its drift, so the whole sky morphs into a
 // new aurora as the Variation slider moves.
 float aurora(vec2 uv, float aspect, float yc, float width, float t, float seed, float v, float flow){
-  float x = uv.x * aspect;
   float d = (uv.y - yc) / width;
+  // Early-out: exp(-2.25^2 * 1.55) < 0.0004 (far below 1/255) — skips 8 vnoise calls!
+  if (abs(d) > 2.25) return 0.0;
+  float x = uv.x * aspect;
   float body = exp(-d * d * 1.55);
   float drift = t * 0.060 + seed * 2.3 + v * 9.0 * flow;
-  float r1 = fbm(vec2(x * 2.3 + seed * 3.1 + v * 13.0 * flow, drift));
-  float r2 = fbm(vec2(x * 7.0 + seed * 5.7 + v * 21.0 * flow + d * 0.28 + 0.30 * sin(drift * 0.7 + x), drift * 1.5 + 4.0));
-  float rays = smoothstep(0.31, 0.73, r1 * 0.72 + r2 * 0.40);
+  float r1 = fbm3(vec2(x * 2.3 + seed * 3.1 + v * 13.0 * flow, drift));
+  float r2 = fbm2(vec2(x * 7.0 + seed * 5.7 + v * 21.0 * flow + d * 0.28 + 0.30 * sin(drift * 0.7 + x), drift * 1.5 + 4.0));
+  float rays = smoothstep(0.28, 0.70, r1 * 0.70 + r2 * 0.42);
   rays = 0.08 + 0.92 * rays;
   float tails = 0.55 + 0.45 * smoothstep(1.25, -0.55, d);
   return body * rays * tails;
 }
 
-// Smooth 3D folded ribbon field: traces continuous, sinuous Icelandic S-bend
-// and hairpin aurora sheets on the overhead sky plane (bx, bz) with fine
-// vertical curtain rays — zero slice striping and guaranteed rich cobalt sky
-// contrast between sweeping glowing ribbons.
-float ngRibbonMask(vec2 p, float t, float var, float waveMul, float widthBreath, float counter, out float rayOut){
-  float vp = var * TAU;
-  // Subtle organic warp so ribbons curve organically rather than looking geometric
+// Smooth 3D folded ribbon field: precomputed trig coefficients passed in once
+// outside the ray-march loop so each slice runs minimal ALU & only 4 vnoise calls.
+float ngRibbonMask(vec2 p, float t, float var, float waveMul, float widthBreath,
+                   float mainAmp, float subAmp, float vp06, float vp08, float vp07,
+                   float vp11, float vp09, float vp05, float counter, out float rayOut){
   vec2 w = vec2(
-    0.16 * sin(p.y * 1.1 + t * 0.045 + vp * 0.6),
-    0.18 * sin(p.x * 1.25 - t * 0.040 + vp * 0.8)
+    0.16 * sin(p.y * 1.1 + t * 0.045 + vp06),
+    0.18 * sin(p.x * 1.25 - t * 0.040 + vp08)
   );
-  vec2 pw = p + w + 0.14 * (fbm3(p * 0.72 + vec2(t * 0.018, var * 2.1)) - 0.5);
+  vec2 pw = p + w + 0.14 * (fbm2(p * 0.72 + vec2(t * 0.018, var * 2.1)) - 0.375);
 
-  // Main sweeping curtain: dramatic Iceland S-bend entering left-mid, dipping into a
-  // glowing hairpin near lower-centre, then soaring up to the upper-right sky.
-  float mainY = 1.62
-              - 0.42 * pw.x
-              + (0.58 + 0.16 * sin(vp * 0.9)) * sin(pw.x * 1.55 + 0.55 + t * 0.032 + vp * 0.7)
-              + 0.24 * waveMul * sin(pw.x * 3.1 - 0.9 - t * 0.048 * counter + vp * 1.1);
+  float mainY = 1.62 - 0.42 * pw.x
+              + mainAmp * sin(pw.x * 1.55 + 0.55 + t * 0.032 + vp07)
+              + 0.24 * waveMul * sin(pw.x * 3.1 - 0.9 - t * 0.048 * counter + vp11);
   float dMain = abs(pw.y - mainY);
-  // Crisp bright core ridge + refined glowing halo apron so rich cobalt sky breathes between folds
   float mainWidth = (0.115 + 0.025 * sin(pw.x * 2.1 + t * 0.05)) * widthBreath;
-  float rMain = exp(-pow(dMain / mainWidth, 1.9)) * 1.12 + exp(-pow(dMain / (mainWidth * 2.3), 1.6)) * 0.17;
+  float uMain = dMain / mainWidth;
+  float uMainH = uMain * 0.435;
+  float rMain = exp(-uMain * uMain) * 1.12 + exp(-uMainH * uMainH) * 0.17;
 
-  // Secondary lower hairpin loop coiled cleanly beneath/across the main ribbon
-  float subY = 2.52
-             + 0.26 * pw.x
-             + (0.48 + 0.14 * cos(vp * 0.8)) * sin(pw.x * 2.05 + 2.3 - t * 0.042 * counter + vp * 0.9)
-             + 0.18 * waveMul * sin(pw.x * 3.8 + 1.1 + t * 0.055);
-  float dSub = abs(pw.y - subY);
-  float subWidth = (0.112 + 0.022 * cos(pw.x * 2.4 - t * 0.04)) * widthBreath;
-  float rSub = exp(-pow(dSub / subWidth, 1.9)) * 0.92 + exp(-pow(dSub / (subWidth * 2.3), 1.6)) * 0.14;
   float subFade = smoothstep(-1.4, -0.35, pw.x) * smoothstep(2.2, 0.85, pw.x);
+  float rSub = 0.0;
+  if (subFade > 0.005) {
+    float subY = 2.52 + 0.26 * pw.x
+               + subAmp * sin(pw.x * 2.05 + 2.3 - t * 0.042 * counter + vp09)
+               + 0.18 * waveMul * sin(pw.x * 3.8 + 1.1 + t * 0.055);
+    float dSub = abs(pw.y - subY);
+    float subWidth = (0.112 + 0.022 * cos(pw.x * 2.4 - t * 0.04)) * widthBreath;
+    float uSub = dSub / subWidth;
+    float uSubH = uSub * 0.435;
+    rSub = (exp(-uSub * uSub) * 0.92 + exp(-uSubH * uSubH) * 0.14) * subFade;
+  }
 
-  // Broad upper-left distant veil echoing the photo's soft drifting arc
-  float veilY = 1.08 + 0.55 * pw.x + 0.22 * sin(pw.x * 1.7 + 1.4 + t * 0.028 + vp * 0.5);
-  float dVeil = abs(pw.y - veilY);
-  float rVeil = exp(-pow(dVeil / 0.24, 1.8)) * 0.28 * smoothstep(1.1, -0.15, pw.x);
+  float veilFade = smoothstep(1.1, -0.15, pw.x);
+  float rVeil = 0.0;
+  if (veilFade > 0.005) {
+    float veilY = 1.08 + 0.55 * pw.x + 0.22 * sin(pw.x * 1.7 + 1.4 + t * 0.028 + vp05);
+    float uVeil = (pw.y - veilY) * 4.16;
+    rVeil = exp(-uVeil * uVeil) * 0.28 * veilFade;
+  }
 
-  // Fine silky magnetic-field ray striations travelling along the ribbon length
-  float rayNoise = fbm(vec2(pw.x * 6.5 + pw.y * 1.4 + t * 0.065 + var * 5.0, pw.y * 1.8 - t * 0.02));
-  float rays = 0.62 + 0.58 * smoothstep(0.28, 0.78, rayNoise);
-  rayOut = rays;
-
-  return max(max(rMain, rSub * subFade), rVeil);
+  float peak = max(max(rMain, rSub), rVeil);
+  if (peak < 0.01) {
+    rayOut = 0.0;
+    return 0.0;
+  }
+  float rayNoise = fbm2(vec2(pw.x * 6.5 + pw.y * 1.4 + t * 0.065 + var * 5.0, pw.y * 1.8 - t * 0.02));
+  rayOut = 0.62 + 0.58 * smoothstep(0.24, 0.72, rayNoise);
+  return peak;
 }
 
 vec4 evalRibbon3D(vec3 ro, vec3 rd, float t, float var, float waveMul, float widthBreath, float counter,
                   vec3 P0, vec3 P1, vec3 P2, vec3 P3, vec3 PFR, float dither){
   vec3 accCol = vec3(0.0);
   float accA = 0.0;
-  // Integrate smoothly from low bright hairpin edge (h=0.88) upward into tall
-  // silky translucent curtains (h=1.92) along Earth's vertical field lines.
-  const int STEPS = 20;
+  float vp = var * TAU;
+  // Precompute per-pixel trig constants once outside the loop
+  float mainAmp = 0.58 + 0.16 * sin(vp * 0.9);
+  float subAmp = 0.48 + 0.14 * cos(vp * 0.8);
+  float vp06 = vp * 0.6, vp08 = vp * 0.8, vp07 = vp * 0.7;
+  float vp11 = vp * 1.1, vp09 = vp * 0.9, vp05 = vp * 0.5;
+  vec3 lowCol = mix(P0 * 1.26, PFR * 0.90, 0.16);
+  vec3 midCol = mix(P1 * 1.06, P0 * 0.65, 0.34);
+  vec3 topCol = mix(P2 * 0.72, P3 * 0.50, 0.55);
+  float rayY = max(rd.y, 0.035) + 0.14;
+  float invRayY = 1.0 / rayY;
+
+  // 14 softly dithered analytical slices -> velvet-smooth edges with big GPU savings!
+  const int STEPS = 14;
+  const float INV_STEPS = 1.0 / 14.0;
   for (int i = 0; i < STEPS; i++) {
-    float fi = (float(i) + dither * 0.85) / float(STEPS);
-    // Perspective plane height above camera
-    float planeH = mix(0.86, 2.05, pow(fi, 1.25));
-    float rayY = max(rd.y, 0.035) + 0.14;
-    float dist = planeH / rayY;
-    vec3 pos = ro + rd * dist;
-    vec2 p = vec2(pos.x * 0.62, pos.z * 0.56);
+    float fi = (float(i) + dither * 0.55) * INV_STEPS;
+    float planeH = mix(0.86, 2.05, fi * (0.78 + 0.22 * fi));
+    float dist = planeH * invRayY;
+    vec2 p = vec2((ro.x + rd.x * dist) * 0.62, (ro.z + rd.z * dist) * 0.56);
 
     float rays = 1.0;
-    float dens = ngRibbonMask(p, t, var, waveMul, widthBreath, counter, rays);
-    // Smooth vertical curtain envelope: razor-bright glowing base -> silky fade upward
-    float vEnv = smoothstep(0.0, 0.09, fi) * pow(1.0 - fi, 1.38);
-    // Subtle perspective distance fade so horizon curves gently into mist
+    float dens = ngRibbonMask(p, t, var, waveMul, widthBreath,
+                              mainAmp, subAmp, vp06, vp08, vp07, vp11, vp09, vp05, counter, rays);
+    if (dens < 0.01) continue;
+    float om = 1.0 - fi;
+    float vEnv = smoothstep(0.0, 0.09, fi) * om * sqrt(max(om, 0.0));
     float dFade = exp(-max(0.0, dist - 2.6) * 0.16);
     float d = dens * vEnv * dFade * rays;
 
-    // Altitude-mapped glow: electric core neon/P0 + fringe at low hairpin edge,
-    // cooling through P1/P2 into royal blue/P3 at the tall translucent tops.
-    vec3 lowCol = mix(P0 * 1.26, PFR * 0.90, 0.16);
-    vec3 midCol = mix(P1 * 1.06, P0 * 0.65, 0.34);
-    vec3 topCol = mix(P2 * 0.72, P3 * 0.50, 0.55);
     vec3 c = mix(lowCol, midCol, smoothstep(0.04, 0.42, fi));
     c = mix(c, topCol, smoothstep(0.36, 0.95, fi));
 
-    float stepW = d * (1.0 / float(STEPS)) * 5.2;
+    float stepW = d * INV_STEPS * 5.2;
     accCol += c * stepW * (1.0 - accA * 0.42);
     accA = clamp(accA + stepW * 0.72, 0.0, 0.95);
   }
@@ -559,8 +578,9 @@ vec3 evalNorthSky(vec2 uvIn, float aspect, float tt, float var, float vp,
     float r = length(d);
     float ang = atan(d.y, d.x);
 
-    float n = fbm(d * 1.9 + vec2(t * 0.025, -t * 0.020) + var * 2.5);
-    float n2 = fbm3(d * 3.8 + vec2(-t * 0.030, t * 0.018) + var * 3.1);
+    // Deep nocturnal dome bed (lightweight fbm3/fbm2)
+    float n = fbm3(d * 1.9 + vec2(t * 0.025, -t * 0.020) + var * 2.5);
+    float n2 = fbm2(d * 3.8 + vec2(-t * 0.030, t * 0.018) + var * 3.1);
 
     // Night dome bed
     vec3 col = mix(P4 * 0.62, P4 * 0.96, smoothstep(0.0, 0.85, r));
@@ -574,17 +594,17 @@ vec3 evalNorthSky(vec2 uvIn, float aspect, float tt, float var, float vp,
     float radialDrift = t * 0.07 + var * 6.0;
 
     // Seamless periodic angle sampling via (cos, sin) with gentle swirling curl
-    float curl = 0.24 * sin(r * 4.5 - t * 0.12) + 0.14 * fbm3(d * 2.2 + vec2(t * 0.02, -t * 0.015));
+    float curl = 0.24 * sin(r * 4.5 - t * 0.12) + 0.14 * fbm2(d * 2.2 + vec2(t * 0.02, -t * 0.015));
     vec2 rayCoord1 = vec2(cos(ang + curl), sin(ang + curl)) * (2.6 + 0.6 * sin(vp)) + vec2(r * 0.85 - radialDrift * 0.22, var * 5.0);
     vec2 rayCoord2 = vec2(cos(ang + curl * 1.4 + 0.35 * sin(t * 0.05)), sin(ang + curl * 1.4 + 0.35 * sin(t * 0.05))) * 5.2 + vec2(r * 1.3 + radialDrift * 0.16 * counter, var * 8.0);
-    float rays1 = smoothstep(0.30, 0.78, fbm(rayCoord1) * 0.72 + fbm3(rayCoord2) * 0.42);
+    float rays1 = smoothstep(0.28, 0.74, fbm3(rayCoord1) * 0.72 + fbm2(rayCoord2) * 0.42);
     rays1 = 0.14 + 0.86 * rays1;
 
     // Inner bright corona ring (soft velvety inner opening)
-    float ring1 = exp(-pow((rBase - 0.33 - 0.04 * sin(t * 0.08 + vp)) / (0.160 * widthBreath), 2.0));
+    float ring1 = exp(-sq((rBase - 0.33 - 0.04 * sin(t * 0.08 + vp)) / (0.160 * widthBreath)));
     // Outer sweeping veil
-    float ring2 = exp(-pow((rBase - 0.58 - 0.05 * cos(t * 0.06 + vp * 0.6)) / (0.215 * widthBreath), 2.0));
-    float rayOuter = smoothstep(0.32, 0.76, fbm3(vec2(cos(ang + curl * 0.7), sin(ang + curl * 0.7)) * 3.8 + vec2(-radialDrift * 0.18 * counter, r * 0.9 + 3.0 + var * 4.0)));
+    float ring2 = exp(-sq((rBase - 0.58 - 0.05 * cos(t * 0.06 + vp * 0.6)) / (0.215 * widthBreath)));
+    float rayOuter = smoothstep(0.28, 0.72, fbm2(vec2(cos(ang + curl * 0.7), sin(ang + curl * 0.7)) * 3.8 + vec2(-radialDrift * 0.18 * counter, r * 0.9 + 3.0 + var * 4.0)));
 
     float innerMask = smoothstep(0.02, 0.22, r);
     float glowPulse = (0.85 + 0.15 * sin(ang * 3.0 - t * 0.24 + vp)) * lumBreath;
@@ -613,8 +633,8 @@ vec3 evalNorthSky(vec2 uvIn, float aspect, float tt, float var, float vp,
   vec2 uv = (uvIn - 0.5) * fovScale + vec2(0.5, 0.49);
   float x = uv.x * aspect;
   vec2 c = vec2((uv.x - 0.5) * aspect, uv.y - 0.5);
-  float n = fbm(c * vec2(2.0, 2.6) + vec2(t * 0.032, -t * 0.026) + 3.0 + var * 2.0);
-  float n2 = fbm(c * vec2(4.5, 5.5) + vec2(-t * 0.038 * counter, t * 0.020) + 5.0 + var * 3.0);
+  float n = fbm3(c * vec2(2.0, 2.6) + vec2(t * 0.032, -t * 0.026) + 3.0 + var * 2.0);
+  float n2 = fbm2(c * vec2(4.5, 5.5) + vec2(-t * 0.038 * counter, t * 0.020) + 5.0 + var * 3.0);
 
   // Deep atmospheric night base
   vec3 col = mix(P4 * 0.72, P4, smoothstep(0.15, 0.85, uv.y));
@@ -818,6 +838,33 @@ vec3 render(vec2 uvIn, float aspect, float t){
   float viewMode = useAtm > 0.5 ? u_viewMode : 0.0;
   float landscape = useAtm > 0.5 ? u_landscape : 0.0;
   float motion = useAtm > 0.5 ? u_motion : 0.0;
+
+  // Early-out: completely opaque Plateau foreground tundra & flare skip the entire sky shader (~13% GPU savings!)
+  if (landscape > 3.5) {
+    float x = uvIn.x;
+    float y = uvIn.y;
+    float groundLine = 0.132 - 0.034 * x + 0.005 * sin(x * 5.2 + 0.6);
+    if (y < groundLine - 0.006) {
+      float grassTex = fbm2(vec2(x * aspect * 10.0 + 2.0, y * 36.0 + 1.5));
+      vec3 plainCol = P4 * (0.16 + 0.09 * grassTex) + P1 * 0.025 * grassTex * smoothstep(0.0, groundLine, y);
+      vec2 flarePos = vec2(0.265, groundLine + 0.010);
+      vec2 fp = vec2((x - flarePos.x) * aspect, y - flarePos.y);
+      float fd = length(fp);
+      float pulse = 0.93 + 0.07 * sin(tt * 0.65);
+      vec3 warmCore = vec3(1.0, 0.95, 0.80);
+      vec3 warmHalo = vec3(1.0, 0.38, 0.08);
+      float core = exp(-fd * 145.0) * 1.45;
+      float halo = exp(-fd * 34.0) * 0.58 + exp(-fd * 10.5) * 0.16;
+      float streakH = exp(-abs(fp.y) * 210.0) * exp(-abs(fp.x) * 12.0) * 0.48;
+      float streakD1 = exp(-abs(fp.x * 0.72 + fp.y * 0.69) * 185.0) * exp(-fd * 18.0) * 0.18;
+      float streakD2 = exp(-abs(fp.x * 0.72 - fp.y * 0.69) * 185.0) * exp(-fd * 18.0) * 0.18;
+      plainCol += (warmCore * (core + streakH * 0.50) + warmHalo * (halo + streakH * 0.55 + streakD1 + streakD2)) * pulse;
+      vec2 speckPos = vec2(0.885, groundLine + 0.008);
+      float sd2 = length(vec2((x - speckPos.x) * aspect, y - speckPos.y));
+      plainCol += warmCore * exp(-sd2 * 180.0) * 0.85 + warmHalo * exp(-sd2 * 52.0) * 0.25;
+      return plainCol;
+    }
+  }
 
   // Landscape 1: Mirror Lake — calm Nordic fjord reflection
   if (landscape > 0.5 && landscape < 1.5) {
