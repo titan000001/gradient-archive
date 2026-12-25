@@ -960,7 +960,8 @@ button {
   font-variant-numeric: tabular-nums;
   color: var(--ui-ink);
 }
-.variation-range {
+.variation-range,
+.atm-range {
   --fill: 0%;
   flex: none;
   width: 104px;
@@ -973,12 +974,14 @@ button {
   appearance: none;
   border-radius: 999px;
 }
-.variation-range::-webkit-slider-runnable-track {
+.variation-range::-webkit-slider-runnable-track,
+.atm-range::-webkit-slider-runnable-track {
   height: 3px;
   border-radius: 999px;
   background: linear-gradient(to right, currentColor 0 var(--fill), var(--glass-border) var(--fill) 100%);
 }
-.variation-range::-webkit-slider-thumb {
+.variation-range::-webkit-slider-thumb,
+.atm-range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
   width: 15px;
@@ -991,20 +994,25 @@ button {
   transition: transform 0.2s var(--ease-out);
 }
 .variation-range:hover::-webkit-slider-thumb,
-.variation-range:active::-webkit-slider-thumb {
+.variation-range:active::-webkit-slider-thumb,
+.atm-range:hover::-webkit-slider-thumb,
+.atm-range:active::-webkit-slider-thumb {
   transform: scale(1.18);
 }
-.variation-range::-moz-range-track {
+.variation-range::-moz-range-track,
+.atm-range::-moz-range-track {
   height: 3px;
   border-radius: 999px;
   background: var(--glass-border);
 }
-.variation-range::-moz-range-progress {
+.variation-range::-moz-range-progress,
+.atm-range::-moz-range-progress {
   height: 3px;
   border-radius: 999px;
   background: currentColor;
 }
-.variation-range::-moz-range-thumb {
+.variation-range::-moz-range-thumb,
+.atm-range::-moz-range-thumb {
   width: 15px;
   height: 15px;
   border: 0;
@@ -1089,6 +1097,204 @@ button {
 .toast.is-visible {
   opacity: 1;
   transform: translate(-50%, 0);
+}
+
+/* Atmosphere drawer (North Glow: palettes, perspective, landscape, motion, FOV) */
+.atm-btn.is-active {
+  background: var(--glass-solid);
+  border-color: rgba(255, 255, 255, 0.34);
+}
+.atmosphere-panel {
+  position: absolute;
+  top: max(clamp(64px, 9vh, 84px), calc(env(safe-area-inset-top) + 56px));
+  right: var(--pad);
+  z-index: 12;
+  width: min(368px, calc(100vw - var(--pad) * 2));
+  max-height: calc(100svh - clamp(138px, 21vh, 172px));
+  overflow-y: auto;
+  padding: 13px 15px 14px;
+  border-radius: 20px;
+  background: rgba(10, 11, 16, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  -webkit-backdrop-filter: blur(26px) saturate(1.4);
+  backdrop-filter: blur(26px) saturate(1.4);
+  box-shadow: 0 24px 60px -18px rgba(0, 0, 0, 0.72);
+  color: var(--ui-ink);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+  animation: atm-in 0.28s var(--ease-out) both;
+}
+.atmosphere-panel[hidden] {
+  display: none !important;
+}
+@keyframes atm-in {
+  from { opacity: 0; transform: translateY(-6px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.atm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 11px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+.atm-title {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ui-ink);
+}
+.atm-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.atm-action {
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--ui-ink-dim);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  flex: none;
+  cursor: pointer;
+  transition: background-color 0.2s var(--ease), color 0.2s var(--ease), border-color 0.2s var(--ease);
+}
+.atm-action:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--ui-ink);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+.atm-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ui-ink-dim);
+  cursor: pointer;
+  transition: background-color 0.2s var(--ease), color 0.2s var(--ease);
+}
+.atm-close:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--ui-ink);
+}
+.atm-close svg {
+  width: 13px;
+  height: 13px;
+}
+.atm-section + .atm-section {
+  margin-top: 9px;
+}
+.atm-label {
+  margin: 0 0 5px;
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--ui-ink-dim);
+}
+.atm-pal-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+.atm-pal {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 6px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--ui-ink-dim);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.2s var(--ease), border-color 0.2s var(--ease), color 0.2s var(--ease);
+}
+.atm-pal:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--ui-ink);
+}
+.atm-pal.is-active {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.44);
+  color: var(--ui-ink);
+}
+.atm-pal-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.atm-pal-dots i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--c);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.24), 0 0 8px -2px var(--c);
+}
+.atm-pal-name {
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.atm-chip-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+.atm-chip {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--ui-ink-dim);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.2s var(--ease), border-color 0.2s var(--ease), color 0.2s var(--ease);
+}
+.atm-chip:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--ui-ink);
+}
+.atm-chip.is-active {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.44);
+  color: var(--ui-ink);
+}
+.atm-fov-row .atm-range-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.atm-range {
+  flex: 1 1 auto;
+  width: 0;
+  min-width: 80px;
 }
 
 /* The interface breathes back in when the user wakes it. */
@@ -1228,6 +1434,19 @@ button {
 }
 
 @media (max-width: 720px) {
+  .atm-btn {
+    width: 42px;
+    padding: 0;
+  }
+  .atm-btn-label {
+    display: none;
+  }
+  .atmosphere-panel {
+    left: var(--pad);
+    right: var(--pad);
+    width: auto;
+    max-height: calc(100svh - 210px);
+  }
   .lamp-title {
     top: clamp(80px, 12vh, 108px);
   }
@@ -1413,7 +1632,8 @@ button {
   .home-eyebrow .pulse::after,
   .preview-live i,
   .home,
-  .lamp {
+  .lamp,
+  .atmosphere-panel {
     animation: none !important;
   }
   .hud,

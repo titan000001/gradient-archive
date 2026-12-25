@@ -15,6 +15,7 @@ export class LampRenderer {
     this.startTime = options.startTime ?? 0;
     this.elapsed = this.startTime;
     this.variation = options.variation ?? 0;
+    this.atmosphere = options.atmosphere ?? null;
     this.maxDpr = options.maxDpr ?? 1.3;
     this.maxPixels = options.maxPixels ?? 2400000;
     this.quality = 1;
@@ -133,6 +134,17 @@ export class LampRenderer {
         uRes: gl.getUniformLocation(program, 'u_res'),
         uTime: gl.getUniformLocation(program, 'u_time'),
         uVariation: gl.getUniformLocation(program, 'u_variation'),
+        uPal0: gl.getUniformLocation(program, 'u_pal0'),
+        uPal1: gl.getUniformLocation(program, 'u_pal1'),
+        uPal2: gl.getUniformLocation(program, 'u_pal2'),
+        uPal3: gl.getUniformLocation(program, 'u_pal3'),
+        uPal4: gl.getUniformLocation(program, 'u_pal4'),
+        uFringe: gl.getUniformLocation(program, 'u_fringe'),
+        uFov: gl.getUniformLocation(program, 'u_fov'),
+        uViewMode: gl.getUniformLocation(program, 'u_viewMode'),
+        uLandscape: gl.getUniformLocation(program, 'u_landscape'),
+        uMotion: gl.getUniformLocation(program, 'u_motion'),
+        uUseAtmosphere: gl.getUniformLocation(program, 'u_useAtmosphere'),
       };
     } catch (error) {
       console.error('[LampRenderer]', error);
@@ -205,6 +217,27 @@ export class LampRenderer {
     gl.uniform2f(this.prog.uRes, this.canvas.width, this.canvas.height);
     gl.uniform1f(this.prog.uTime, this.elapsed);
     if (this.prog.uVariation) gl.uniform1f(this.prog.uVariation, this.variation);
+    if (this.prog.uUseAtmosphere) {
+      const atm = this.atmosphere;
+      if (atm) {
+        gl.uniform1f(this.prog.uUseAtmosphere, 1);
+        const setRgb = (loc, rgb) => {
+          if (loc && rgb) gl.uniform3f(loc, rgb[0], rgb[1], rgb[2]);
+        };
+        setRgb(this.prog.uPal0, atm.pal[0]);
+        setRgb(this.prog.uPal1, atm.pal[1]);
+        setRgb(this.prog.uPal2, atm.pal[2]);
+        setRgb(this.prog.uPal3, atm.pal[3]);
+        setRgb(this.prog.uPal4, atm.pal[4]);
+        setRgb(this.prog.uFringe, atm.fringe);
+        if (this.prog.uFov) gl.uniform1f(this.prog.uFov, atm.fovScale);
+        if (this.prog.uViewMode) gl.uniform1f(this.prog.uViewMode, atm.viewMode);
+        if (this.prog.uLandscape) gl.uniform1f(this.prog.uLandscape, atm.landscape);
+        if (this.prog.uMotion) gl.uniform1f(this.prog.uMotion, atm.motion);
+      } else {
+        gl.uniform1f(this.prog.uUseAtmosphere, 0);
+      }
+    }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
@@ -217,6 +250,16 @@ export class LampRenderer {
     const next = Math.min(1, Math.max(0, Number(value) || 0));
     if (next === this.variation) return;
     this.variation = next;
+    this.draw();
+  }
+
+  /**
+   * Set optional atmosphere uniforms (palettes, FOV, perspective view,
+   * landscape anchor, motion preset). Redraws immediately including under
+   * prefers-reduced-motion so controls always give live feedback.
+   */
+  setAtmosphere(next) {
+    this.atmosphere = next || null;
     this.draw();
   }
 

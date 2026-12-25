@@ -21,6 +21,10 @@ const ICONS = {
     '<svg class="icon-enter" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6.2 2.4H2.4v3.8M9.8 2.4h3.8v3.8M6.2 13.6H2.4V9.8M9.8 13.6h3.8V9.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   fullExit:
     '<svg class="icon-exit" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2.4 6.2h3.8V2.4M13.6 6.2H9.8V2.4M2.4 9.8h3.8v3.8M13.6 9.8H9.8v3.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  sliders:
+    '<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2.5 4.2h4.2M9.3 4.2h4.2M2.5 8h7.2M12.3 8h1.2M2.5 11.8h2.2M7.3 11.8h6.2" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/><circle cx="8" cy="4.2" r="1.4" stroke="currentColor" stroke-width="1.3"/><circle cx="11" cy="8" r="1.4" stroke="currentColor" stroke-width="1.3"/><circle cx="6" cy="11.8" r="1.4" stroke="currentColor" stroke-width="1.3"/></svg>',
+  close:
+    '<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.2 4.2 11.8 11.8M11.8 4.2 4.2 11.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
 };
 
 const MARK = '<span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>';
@@ -167,6 +171,78 @@ function buildLamp(lamp, index) {
       </div>`
     : '';
 
+  const atmosphereBtn = lamp.atmosphere
+    ? `
+        <button class="pill-btn atm-btn glass" id="atmosphereBtn" type="button" aria-expanded="false" aria-controls="atmospherePanel" title="Atmosphere & view (A)">${ICONS.sliders}<span class="atm-btn-label">Atmosphere</span></button>`
+    : '';
+
+  const atmospherePanel = lamp.atmosphere
+    ? (() => {
+        const atm = lamp.atmosphere;
+        const palButtons = atm.palettes
+          .map(
+            (p) =>
+              `          <button class="atm-pal${p.id === atm.palettes[0].id ? ' is-active' : ''}" type="button" data-atm-palette="${p.id}" aria-pressed="${p.id === atm.palettes[0].id ? 'true' : 'false'}" title="${p.name}"><span class="atm-pal-dots" aria-hidden="true">${p.hex.slice(0, 4).map((h) => `<i style="--c:${h}"></i>`).join('')}</span><span class="atm-pal-name">${p.name}</span></button>`,
+          )
+          .join('\n');
+        const chipGroup = (key, items) =>
+          items
+            .map(
+              (item) =>
+                `          <button class="atm-chip${item.index === 0 ? ' is-active' : ''}" type="button" data-atm-${key}="${item.id}" aria-pressed="${item.index === 0 ? 'true' : 'false'}">${item.name}</button>`,
+            )
+            .join('\n');
+        return `
+    <aside class="atmosphere-panel glass" id="atmospherePanel" aria-label="Atmosphere controls" hidden>
+      <div class="atm-head">
+        <span class="atm-title">Atmosphere</span>
+        <div class="atm-actions">
+          <button class="atm-action" id="atmShuffleBtn" type="button" title="Try a random combination">Shuffle</button>
+          <button class="atm-action" id="atmCopyBtn" type="button" title="Copy shareable link">Share</button>
+          <button class="atm-action" id="atmResetBtn" type="button" title="Reset to classic default">Reset</button>
+          <button class="atm-close" id="atmCloseBtn" type="button" aria-label="Close atmosphere panel" title="Close (Esc)">${ICONS.close}</button>
+        </div>
+      </div>
+
+      <div class="atm-section">
+        <p class="atm-label">Palette</p>
+        <div class="atm-pal-grid" role="group" aria-label="Color palette">
+${palButtons}
+        </div>
+      </div>
+
+      <div class="atm-section">
+        <p class="atm-label">Perspective</p>
+        <div class="atm-chip-grid" role="group" aria-label="Perspective view">
+${chipGroup('view', atm.views)}
+        </div>
+      </div>
+
+      <div class="atm-section">
+        <p class="atm-label">Landscape</p>
+        <div class="atm-chip-grid" role="group" aria-label="Landscape horizon">
+${chipGroup('landscape', atm.landscapes)}
+        </div>
+      </div>
+
+      <div class="atm-section">
+        <p class="atm-label">Motion</p>
+        <div class="atm-chip-grid" role="group" aria-label="Motion preset">
+${chipGroup('motion', atm.motions)}
+        </div>
+      </div>
+
+      <div class="atm-section atm-fov-row">
+        <label class="atm-label" for="fovRange">${atm.fov.label}</label>
+        <div class="atm-range-wrap">
+          <input class="atm-range" id="fovRange" type="range" min="${atm.fov.min}" max="${atm.fov.max}" step="${atm.fov.step}" value="${atm.fov.default}" aria-label="${atm.fov.label}" autocomplete="off">
+          <output class="variation-value" id="fovValue" for="fovRange">${atm.fov.default}°</output>
+        </div>
+      </div>
+    </aside>`;
+      })()
+    : '';
+
   return `${head({
     title: `${lamp.name} — Gradient Archive`,
     description: `${lamp.tagline} An ambient gradient lamp made from ${lamp.hex.join(', ')}.`,
@@ -181,11 +257,11 @@ function buildLamp(lamp, index) {
     <header class="lamp-head hud">
       ${brand('../../')}
       <div class="lamp-head-right">
-        <span class="lamp-count">${nn} / ${pad2(LAMPS.length)}</span>
+        <span class="lamp-count">${nn} / ${pad2(LAMPS.length)}</span>${atmosphereBtn}
         <a class="pill-btn glass" href="../../" aria-label="Index — all ten lamps" title="All lamps (Esc)">${ICONS.grid}Index</a>
         <button class="icon-btn glass" id="fullscreenBtn" type="button" aria-label="Enter fullscreen" title="Fullscreen (F)">${ICONS.fullEnter}${ICONS.fullExit}</button>
       </div>
-    </header>
+    </header>${atmospherePanel}
 
     <section class="lamp-title hud" aria-labelledby="lampTitle">
       <p class="eyebrow">No. ${nn} — ${lamp.kind}</p>

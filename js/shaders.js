@@ -12,6 +12,17 @@ precision mediump float;
 uniform vec2 u_res;
 uniform float u_time;
 uniform float u_variation; // 0..1, per-lamp "Variation" slider
+uniform vec3 u_pal0;
+uniform vec3 u_pal1;
+uniform vec3 u_pal2;
+uniform vec3 u_pal3;
+uniform vec3 u_pal4;
+uniform vec3 u_fringe;
+uniform float u_fov;
+uniform float u_viewMode;
+uniform float u_landscape;
+uniform float u_motion;
+uniform float u_useAtmosphere;
 
 #define PI 3.141592653589793
 #define TAU 6.283185307179586
@@ -429,85 +440,337 @@ float aurora(vec2 uv, float aspect, float yc, float width, float t, float seed, 
   return body * rays * tails;
 }
 
-vec3 render(vec2 uvIn, float aspect, float t){
-  float tt = t;
-  float var = clamp(u_variation, 0.0, 1.0);
-  float vp = var * TAU;
-  // Wider field of view: the crest of the top curtain, the whole ribbon and
-  // more of the field fit in frame, with dark sky above the light.
-  const float FOV = 0.78;
-  vec2 uv = (uvIn - 0.5) / FOV + vec2(0.5, 0.49);
+// Evaluate just the sky/aurora field at normalized uvSky, parameterized by
+// palette, view perspective, and motion preset so Mirror Lake can reflect the
+// exact same living light cleanly.
+vec3 evalNorthSky(vec2 uvIn, float aspect, float tt, float var, float vp,
+                  vec3 P0, vec3 P1, vec3 P2, vec3 P3, vec3 P4, vec3 PFR,
+                  float fovScale, float viewMode, float motion, float useAtm){
+  // Motion presets: 0=drift (classic), 1=tide (S-curve), 2=breath (lava lamp), 3=roll (parallax)
+  float isTide = step(0.5, motion) * step(motion, 1.5);
+  float isBreath = step(1.5, motion) * step(motion, 2.5);
+  float isRoll = step(2.5, motion);
+
+  float driftMul = mix(1.0, 1.25, isTide);
+  driftMul = mix(driftMul, 0.62, isBreath);
+  driftMul = mix(driftMul, 1.32, isRoll);
+  float t = tt * driftMul;
+  float waveMul = mix(1.0, 1.85, isTide);
+  waveMul = mix(waveMul, 0.85, isBreath);
+  float widthBreath = 1.0 + isBreath * (0.28 * sin(tt * 0.14 + 0.4) + 0.12 * sin(tt * 0.08));
+  float lumBreath = 1.0 + isBreath * (0.24 * sin(tt * 0.16 + 1.1) + 0.10 * sin(tt * 0.09 + 0.5));
+  float counter = mix(1.0, -1.35, isRoll);
+
+  // Subtle colour balance & variation shaping
+  float tone = 0.5 + 0.5 * sin(vp * 0.8 + 0.5);
+  float isCustomPal = useAtm * step(0.015, length(P0 - C0) + length(P1 - C1));
+
+  // View mode 2: Overhead Corona — rays radiate/converge around zenith
+  if (viewMode > 1.5 && viewMode < 2.5) {
+    vec2 center = vec2(0.50 + 0.05 * sin(tt * 0.045 + vp), 0.55 + 0.04 * cos(tt * 0.038 + vp * 0.7));
+    vec2 d = (uvIn - center) * vec2(aspect, 1.0) * (fovScale / 1.28);
+    float r = length(d);
+    float ang = atan(d.y, d.x);
+
+    float n = fbm(d * 1.9 + vec2(t * 0.025, -t * 0.020) + var * 2.5);
+    float n2 = fbm3(d * 3.8 + vec2(-t * 0.030, t * 0.018) + var * 3.1);
+
+    // Night dome bed
+    vec3 col = mix(P4 * 0.62, P4 * 0.96, smoothstep(0.0, 0.85, r));
+    col = mix(col, P3 * 0.42, smoothstep(0.95, 0.18, r) * (0.55 + 0.45 * n));
+    col *= 0.84 + 0.28 * n;
+
+    // Swirling angular curtain rings radiating from the magnetic zenith
+    float twist = sin(ang * 2.0 + t * 0.09 + vp) * (0.09 + 0.06 * waveMul)
+                + sin(ang * 5.0 - t * 0.11 + var * 4.0) * 0.035;
+    float rBase = r + twist;
+    float radialDrift = t * 0.07 + var * 6.0;
+
+    // Seamless periodic angle sampling via (cos, sin) with gentle swirling curl
+    float curl = 0.24 * sin(r * 4.5 - t * 0.12) + 0.14 * fbm3(d * 2.2 + vec2(t * 0.02, -t * 0.015));
+    vec2 rayCoord1 = vec2(cos(ang + curl), sin(ang + curl)) * (2.6 + 0.6 * sin(vp)) + vec2(r * 0.85 - radialDrift * 0.22, var * 5.0);
+    vec2 rayCoord2 = vec2(cos(ang + curl * 1.4 + 0.35 * sin(t * 0.05)), sin(ang + curl * 1.4 + 0.35 * sin(t * 0.05))) * 5.2 + vec2(r * 1.3 + radialDrift * 0.16 * counter, var * 8.0);
+    float rays1 = smoothstep(0.30, 0.78, fbm(rayCoord1) * 0.72 + fbm3(rayCoord2) * 0.42);
+    rays1 = 0.14 + 0.86 * rays1;
+
+    // Inner bright corona ring (soft velvety inner opening)
+    float ring1 = exp(-pow((rBase - 0.33 - 0.04 * sin(t * 0.08 + vp)) / (0.160 * widthBreath), 2.0));
+    // Outer sweeping veil
+    float ring2 = exp(-pow((rBase - 0.58 - 0.05 * cos(t * 0.06 + vp * 0.6)) / (0.215 * widthBreath), 2.0));
+    float rayOuter = smoothstep(0.32, 0.76, fbm3(vec2(cos(ang + curl * 0.7), sin(ang + curl * 0.7)) * 3.8 + vec2(-radialDrift * 0.18 * counter, r * 0.9 + 3.0 + var * 4.0)));
+
+    float innerMask = smoothstep(0.02, 0.22, r);
+    float glowPulse = (0.85 + 0.15 * sin(ang * 3.0 - t * 0.24 + vp)) * lumBreath;
+
+    // Altitude-mapped colour: inner tips catch fringe, core burns P0/P1, outer folds cool to P2/P3
+    col += P3 * 0.40 * exp(-pow((rBase - 0.42) / 0.36, 2.0)) * (0.55 + 0.45 * n);
+    col += PFR * (0.30 + 0.24 * isCustomPal) * ring1 * smoothstep(0.44, 0.14, rBase) * (0.65 + 0.35 * rays1) * innerMask;
+    col += mix(P1, P0, 0.18 + 0.22 * tone) * (0.68 * ring1 * rays1 + 0.46 * ring2 * rayOuter) * innerMask * glowPulse;
+    col += P0 * (0.58 * pow(ring1 * rays1, 1.85) + 0.22 * pow(ring2 * rayOuter, 1.9)) * innerMask * glowPulse;
+    col += P2 * 0.56 * ring2 * (0.35 + 0.65 * rayOuter) * smoothstep(0.20, 0.62, rBase);
+    col += PFR * 0.18 * exp(-pow((rBase - 0.70) / 0.13, 2.0)) * rayOuter;
+
+    // Soft velvety veil crossing zenith so the centre breathes organically
+    col += (P1 * 0.15 + P2 * 0.13 + PFR * 0.08 * isCustomPal) * exp(-r * r * 11.0) * (0.5 + 0.5 * n2) * lumBreath;
+
+    // Crisp stars seen clearly through the zenith opening and beyond the outer curtain
+    vec2 sp = vec2(d.x + tt * 0.0028 + var * 7.0, d.y + tt * 0.0014 + var * 3.0);
+    float stars = starField(sp, 30.0, 2.0 + var * 11.0, tt, 0.89, 0.042) + 0.72 * starField(sp, 58.0, 6.0 + var * 17.0, tt, 0.87, 0.036);
+    float starVis = clamp(smoothstep(0.40, 0.06, r) * 0.9 + smoothstep(0.48, 0.85, r) * 0.85, 0.22, 1.0);
+    vec3 sc = mix(P0, vec3(0.75, 0.89, 1.0), 0.55);
+    col += sc * stars * 0.88 * starVis;
+    return col;
+  }
+
+  // Standard / Wide / Sweep perspective mapping
+  vec2 uv = (uvIn - 0.5) * fovScale + vec2(0.5, 0.49);
   float x = uv.x * aspect;
   vec2 c = vec2((uv.x - 0.5) * aspect, uv.y - 0.5);
-  float n = fbm(c * vec2(2.0, 2.6) + vec2(tt * 0.032, -tt * 0.026) + 3.0 + var * 2.0);
-  float n2 = fbm(c * vec2(4.5, 5.5) + vec2(-tt * 0.038, tt * 0.020) + 5.0 + var * 3.0);
+  float n = fbm(c * vec2(2.0, 2.6) + vec2(t * 0.032, -t * 0.026) + 3.0 + var * 2.0);
+  float n2 = fbm(c * vec2(4.5, 5.5) + vec2(-t * 0.038 * counter, t * 0.020) + 5.0 + var * 3.0);
 
-  // variation shapes: each one swings the curtains and the colour balance
+  // Deep atmospheric night base
+  vec3 col = mix(P4 * 0.72, P4, smoothstep(0.15, 0.85, uv.y));
+  col = mix(col, P3 * 0.34, smoothstep(0.08, 0.56, uv.y + 0.10 * (n - 0.5)) * 0.58);
+  col *= 0.82 + 0.30 * n;
+
+  // View mode 1: Wide Arc — sweeping full horizon arch + deep dark sky crown
+  if (viewMode > 0.5 && viewMode < 1.5) {
+    // Low horizon glow gathering softly near the base
+    col += mix(P3, PFR, 0.22 * isCustomPal) * 0.28 * exp(-pow((uv.y - 0.08) / 0.34, 2.0)) * (0.65 + 0.35 * n);
+    float archCenter = 0.48 + 0.06 * sin(vp + 0.5);
+    float bow = 0.20 * pow(abs(uv.x - archCenter), 1.75) * (0.85 + 0.25 * cos(vp * 0.8));
+    float arc1 = 0.62 - bow + 0.048 * waveMul * sin(uv.x * 2.8 + t * 0.08 + vp)
+               + 0.022 * sin(uv.x * 6.5 - t * 0.11 + 1.2 + vp * 0.5);
+    float arc2 = 0.42 - bow * 0.68 + 0.042 * waveMul * sin(uv.x * 3.7 - t * 0.10 * counter + 2.0 + vp * 0.7)
+               + 0.018 * sin(uv.x * 8.2 + t * 0.12 + vp);
+    float arc3 = 0.80 - bow * 1.15 + 0.036 * waveMul * sin(uv.x * 2.2 + t * 0.06 + 0.9);
+
+    float a1 = aurora(uv, aspect, arc1, 0.115 * widthBreath, t, 1.7, var, 1.0);
+    float a2 = aurora(uv, aspect, arc2, 0.082 * widthBreath, t * 1.2, 5.1, var, 0.9);
+    float a3 = aurora(uv, aspect, arc3, 0.105 * widthBreath, t * 0.85 * counter, 3.3, var, 1.3);
+    float run1 = 0.70 + 0.30 * sin(uv.x * 4.8 - t * 0.18 + vp);
+    float run2 = 0.72 + 0.28 * sin(uv.x * 5.8 + t * 0.20 * counter + 1.3);
+
+    // Subtle upper crimson/indigo atmospheric wash above the arch
+    col += mix(P2, PFR, 0.42 * isCustomPal) * 0.26 * exp(-pow((uv.y - (arc3 + 0.06)) / 0.18, 2.0)) * (0.5 + 0.5 * n2);
+    // Mid-rear luminous arch
+    col += P3 * 0.36 * exp(-pow((uv.y - arc1) / 0.22, 2.0)) * (0.55 + 0.45 * n);
+    col += mix(P1, P0, 0.16 + 0.20 * tone) * 0.66 * a1 * run1 * lumBreath;
+    col += P0 * 0.54 * a1 * a1 * run1 * lumBreath;
+    // Lower nitrogen fringe glow clinging to the base of the front curtain
+    float fringeMask1 = exp(-pow((uv.y - (arc1 - 0.048)) / 0.055, 2.0)) * smoothstep(0.10, 0.65, a1 + 0.2);
+    float fringeMask2 = exp(-pow((uv.y - (arc2 - 0.036)) / 0.044, 2.0)) * smoothstep(0.08, 0.65, a2 + 0.2);
+    col += PFR * (0.36 + 0.38 * isCustomPal) * (fringeMask1 + 0.85 * fringeMask2) * (0.65 + 0.35 * n);
+    // Foreground ribbon
+    col += (P2 * 0.62 + P1 * 0.68) * a2 * run2 * lumBreath;
+    col += P0 * 0.58 * a2 * a2 * run2 * lumBreath;
+    // Distant upper veil
+    col += (P2 * 0.36 + P1 * 0.26) * a3 * (0.65 + 0.35 * n2) * lumBreath;
+
+    // Stars high above the arch
+    vec2 sp = vec2(uv.x * aspect + tt * 0.003 + var * 7.0, uv.y + var * 3.0);
+    float stars = starField(sp, 34.0, 2.0 + var * 11.0, tt, 0.89, 0.042) + 0.72 * starField(sp, 64.0, 6.0 + var * 17.0, tt, 0.87, 0.036);
+    vec3 sc = mix(P0, vec3(0.75, 0.89, 1.0), 0.55);
+    col += sc * stars * 0.90 * (0.28 + 0.72 * smoothstep(0.26, 0.82, uv.y));
+    return col;
+  }
+
+  // View mode 3: Diagonal Sweep — dramatic tilted perspective curtains
+  if (viewMode > 2.5) {
+    float slant = 0.42 + 0.14 * sin(vp * 0.8);
+    float uBase = (uv.y - 0.48) + slant * (uv.x - 0.5);
+    vec2 suv = vec2(uv.x + 0.18 * uBase, 0.5 + uBase);
+    float w1 = 0.055 * waveMul * sin(suv.x * 3.2 + t * 0.09 + vp) + 0.024 * sin(suv.x * 7.4 - t * 0.12 + 0.8);
+    float w2 = 0.048 * waveMul * sin(suv.x * 4.4 - t * 0.11 * counter + 1.9 + vp * 0.7) + 0.020 * sin(suv.x * 9.1 + t * 0.14);
+    float s1 = aurora(suv, aspect, 0.72 + w1, 0.135 * widthBreath, t, 2.1, var, 1.0);
+    float s2 = aurora(suv, aspect, 0.44 + w2, 0.092 * widthBreath, t * 1.25, 6.4, var, 0.9);
+    float s3 = aurora(suv, aspect, 0.18 - w1 * 0.65, 0.145 * widthBreath, t * 0.92 * counter, 8.7, var, 1.15);
+
+    float run1 = 0.68 + 0.32 * sin(suv.x * 5.0 - t * 0.20 + vp);
+    float run2 = 0.72 + 0.28 * sin(suv.x * 5.6 + t * 0.18 * counter + 1.1);
+    col += P3 * 0.36 * exp(-pow((suv.y - (0.52 + w1 * 0.5)) / 0.38, 2.0)) * (0.55 + 0.45 * n);
+    col += mix(P1, P0, 0.14 + 0.22 * tone) * 0.68 * s1 * run1 * lumBreath;
+    col += P0 * 0.54 * s1 * s1 * run1 * lumBreath;
+    col += PFR * (0.30 + 0.36 * isCustomPal) * exp(-pow((suv.y - (0.38 + w2)) / 0.068, 2.0)) * (0.5 + 0.5 * s2);
+    col += (P2 * 0.66 + P1 * 0.64) * s2 * run2 * lumBreath;
+    col += P0 * 0.62 * s2 * s2 * run2 * lumBreath;
+    col += (P2 * 0.42 + P1 * 0.44) * s3 * (0.72 + 0.28 * run1) * lumBreath;
+    col += PFR * (0.20 + 0.24 * isCustomPal) * exp(-pow((suv.y - (0.80 + w1)) / 0.11, 2.0)) * (0.45 + 0.55 * n2);
+
+    vec2 sp = vec2(uv.x * aspect + tt * 0.003 + var * 7.0, uv.y + var * 3.0);
+    float stars = starField(sp, 34.0, 2.0 + var * 11.0, tt, 0.90, 0.042) + 0.7 * starField(sp, 64.0, 6.0 + var * 17.0, tt, 0.88, 0.036);
+    vec3 sc = mix(P0, vec3(0.75, 0.89, 1.0), 0.55);
+    col += sc * stars * 0.85 * (0.35 + 0.65 * smoothstep(0.18, 0.78, uv.y));
+    return col;
+  }
+
+  // View mode 0: Classic Intimate North Glow (exact default DNA + altitude fringe for custom palettes)
   float topLift = 0.030 * sin(vp + 0.6);
-  float topWave = 0.048 + 0.020 * sin(vp * 1.3 + 0.2);
+  float topWave = (0.048 + 0.020 * sin(vp * 1.3 + 0.2)) * waveMul;
   float topPhase = 1.9 * sin(vp * 0.5 + 1.0);
   float ribbonY = 0.482 + 0.022 * sin(vp * 0.9 + 2.2);
   float ribbonSlope = 0.120 + 0.032 * sin(vp * 1.1 + 0.4);
   float ribbonPhase = 2.4 * sin(vp * 0.7 + 0.3);
   float groundY = 0.060 + 0.026 * sin(vp * 1.4 + 1.0);
   float groundPhase = 2.0 * sin(vp * 0.6 + 2.0);
-  float tone = 0.5 + 0.5 * sin(vp * 0.8 + 0.5);
 
-  // deep green night
-  vec3 col = mix(C4 * 0.72, C4, smoothstep(0.15, 0.85, uv.y));
-  col = mix(col, C3 * 0.30, smoothstep(0.08, 0.56, uv.y + 0.10 * (n - 0.5)) * 0.55);
-  col *= 0.82 + 0.30 * n;
+  // Top curtain: lime/core light pouring down from above, crest in frame
+  float c1 = 0.958 + topLift + 0.030 * sin(t * 0.055 + 0.4)
+           + topWave * sin(uv.x * 2.7 + t * 0.10 + topPhase)
+           + 0.020 * waveMul * sin(uv.x * 6.4 - t * 0.12 + 1.0 + topPhase * 0.6);
+  float a1 = aurora(uv, aspect, c1, 0.160 * widthBreath, t, 1.7, var, 1.0);
+  float run1 = 0.68 + 0.32 * sin(uv.x * 5.2 - t * 0.20 + 0.8 * sin(uv.x * 2.4 + t * 0.06 + topPhase * 0.5));
+  col += P3 * 0.22 * exp(-pow((uv.y - c1 + 0.02) / 0.30, 2.0)) * (0.55 + 0.45 * n);
+  col += mix(P1, P0, 0.10 + 0.20 * tone) * (0.68 + 0.05 * tone) * a1 * lumBreath;
+  col += P0 * (0.08 * a1 + (0.60 + 0.08 * tone) * a1 * a1 * run1) * lumBreath;
+  col += P2 * 0.22 * exp(-pow((uv.y - c1 + 0.17) / 0.10, 2.0)) * (0.5 + 0.5 * n2) * run1;
+  // Dim second veil behind the main curtain, sliding opposite in Curtain Roll mode
+  float c1b = c1 - 0.15 + 0.032 * waveMul * sin(uv.x * 4.0 - t * 0.10 * counter + topPhase * 0.8);
+  float a1b = aurora(uv, aspect, c1b, 0.075 * widthBreath, t * 0.95 * counter, 3.3, var, 1.4);
+  float run1b = 0.70 + 0.30 * sin(uv.x * 3.9 + t * 0.15 * counter + 2.0 + topPhase * 0.7);
+  col += (P2 * 0.34 * a1b + P1 * 0.22 * a1b) * run1b * lumBreath;
 
-  // top curtain: lime light pouring down from above, its crest now in frame
-  float c1 = 0.958 + topLift + 0.030 * sin(tt * 0.055 + 0.4)
-           + topWave * sin(uv.x * 2.7 + tt * 0.10 + topPhase)
-           + 0.020 * sin(uv.x * 6.4 - tt * 0.12 + 1.0 + topPhase * 0.6);
-  float a1 = aurora(uv, aspect, c1, 0.160, tt, 1.7, var, 1.0);
-  float run1 = 0.68 + 0.32 * sin(uv.x * 5.2 - tt * 0.20 + 0.8 * sin(uv.x * 2.4 + tt * 0.06 + topPhase * 0.5));
-  col += C3 * 0.22 * exp(-pow((uv.y - c1 + 0.02) / 0.30, 2.0)) * (0.55 + 0.45 * n);
-  col += mix(C1, C0, 0.10 + 0.20 * tone) * (0.68 + 0.05 * tone) * a1;
-  col += C0 * (0.08 * a1 + (0.60 + 0.08 * tone) * a1 * a1 * run1);
-  col += C2 * 0.22 * exp(-pow((uv.y - c1 + 0.17) / 0.10, 2.0)) * (0.5 + 0.5 * n2) * run1;
-  // a dim second veil behind the main curtain, its own glow travelling the other way
-  float c1b = c1 - 0.15 + 0.032 * sin(uv.x * 4.0 - tt * 0.10 + topPhase * 0.8);
-  float a1b = aurora(uv, aspect, c1b, 0.075, tt * 0.95, 3.3, var, 1.4);
-  float run1b = 0.70 + 0.30 * sin(uv.x * 3.9 + tt * 0.15 + 2.0 + topPhase * 0.7);
-  col += (C2 * 0.34 * a1b + C1 * 0.22 * a1b) * run1b;
+  // Breath between curtains (laid down before the foreground ribbon)
+  col *= 1.0 - 0.40 * gauss(uv.y, 0.640 + topLift * 0.6 + 0.036 * waveMul * sin(uv.x * 2.0 + t * 0.075 + topPhase), 0.080);
 
-  // breath between curtains (laid down before the foreground ribbon)
-  col *= 1.0 - 0.40 * gauss(uv.y, 0.640 + topLift * 0.6 + 0.036 * sin(uv.x * 2.0 + tt * 0.075 + topPhase), 0.080);
-
-  // bottom field: lime ground mist with its own low aurora
-  float c3 = groundY + 0.052 * sin(uv.x * 3.3 + tt * 0.09 + 0.5 + groundPhase) + 0.024 * sin(uv.x * 7.8 - tt * 0.12 + groundPhase * 0.7);
-  float a3 = aurora(uv, aspect, c3, 0.160, tt * 0.95, 9.2, var, 1.1);
+  // Bottom field: ground mist with its own low aurora
+  float c3 = groundY + 0.052 * waveMul * sin(uv.x * 3.3 + t * 0.09 + 0.5 + groundPhase) + 0.024 * sin(uv.x * 7.8 - t * 0.12 + groundPhase * 0.7);
+  float a3 = aurora(uv, aspect, c3, 0.160 * widthBreath, t * 0.95, 9.2, var, 1.1);
   float fill = smoothstep(c3 + 0.03, c3 - 0.15, uv.y + 0.05 * (n2 - 0.48));
-  float run3 = 0.76 + 0.24 * sin(uv.x * 4.4 - tt * 0.17 + 0.7 + groundPhase);
-  col += C2 * 0.22 * fill;
-  col += C1 * (0.40 * a3 + 0.52 * fill) * run3;
-  col += C0 * (0.10 * a3 * a3 + 0.32 * fill * fill * run3);
+  float run3 = 0.76 + 0.24 * sin(uv.x * 4.4 - t * 0.17 + 0.7 + groundPhase);
+  col += P2 * 0.22 * fill;
+  col += P1 * (0.40 * a3 + 0.52 * fill) * run3 * lumBreath;
+  col += P0 * (0.10 * a3 * a3 + 0.32 * fill * fill * run3) * lumBreath;
 
-  // dark fold above the bright ground
+  // Dark fold above the bright ground
   col *= 1.0 - 0.34 * gauss(uv.y, c3 + 0.235, 0.055);
 
-  // the green ribbon crossing the field in front; its path tilts and bows with the variation
+  // The foreground ribbon crossing the field
   float c2 = ribbonY - ribbonSlope * uv.x
-           + (0.042 + 0.012 * sin(vp * 1.7 + 0.3)) * sin(uv.x * 4.8 + tt * 0.10 + ribbonPhase)
-           + 0.020 * sin(uv.x * 9.7 - tt * 0.13 + 1.0 + ribbonPhase * 1.2)
-           + 0.012 * sin(tt * 0.06 + 0.8 * vp);
-  float a2 = aurora(uv, aspect, c2, 0.062 + 0.010 * sin(vp * 1.2 + 1.0), tt * 1.35, 5.1, var, 0.8);
-  float run2 = 0.72 + 0.28 * sin(uv.x * 5.4 - tt * 0.22 + 0.9 * sin(uv.x * 2.5 + tt * 0.07 + ribbonPhase));
-  float halo2 = exp(-pow((uv.y - c2) / 0.13, 2.0)) * (0.86 + 0.14 * sin(uv.x * 3.1 - tt * 0.11 + 1.0 + ribbonPhase));
-  col += C3 * 0.42 * halo2;
+           + (0.042 + 0.012 * sin(vp * 1.7 + 0.3)) * waveMul * sin(uv.x * 4.8 + t * 0.10 + ribbonPhase)
+           + 0.020 * waveMul * sin(uv.x * 9.7 - t * 0.13 + 1.0 + ribbonPhase * 1.2)
+           + 0.012 * sin(t * 0.06 + 0.8 * vp);
+  float a2 = aurora(uv, aspect, c2, (0.062 + 0.010 * sin(vp * 1.2 + 1.0)) * widthBreath, t * 1.35, 5.1, var, 0.8);
+  float run2 = 0.72 + 0.28 * sin(uv.x * 5.4 - t * 0.22 + 0.9 * sin(uv.x * 2.5 + t * 0.07 + ribbonPhase));
+  float halo2 = exp(-pow((uv.y - c2) / 0.13, 2.0)) * (0.86 + 0.14 * sin(uv.x * 3.1 - t * 0.11 + 1.0 + ribbonPhase));
+  col += P3 * 0.42 * halo2;
   float tealAmt = 0.075 + 0.032 * sin(vp * 1.1 + 2.4);
-  col += vec3(0.012, tealAmt, tealAmt * 1.27) * gauss(uv.y, c2 + 0.03, 0.085) * (0.5 + 0.5 * n);
-  col += (C2 * 0.84 + C1 * 0.74) * a2 * run2 + C0 * (0.70 + 0.08 * tone) * a2 * a2 * run2;
-  col += C1 * 0.26 * aurora(uv, aspect, c2 + 0.078, 0.035, tt * 1.45, 7.3, var, 1.2) * (0.75 + 0.25 * run2);
+  vec3 classicTeal = vec3(0.012, tealAmt, tealAmt * 1.27);
+  vec3 fringeTint = mix(classicTeal, PFR * (0.52 + 0.24 * sin(vp * 1.1 + 2.4)), isCustomPal);
+  col += fringeTint * gauss(uv.y, c2 + 0.03 - 0.055 * isCustomPal, 0.085) * (0.5 + 0.5 * n);
+  col += (P2 * 0.84 + P1 * 0.74) * a2 * run2 * lumBreath + P0 * (0.70 + 0.08 * tone) * a2 * a2 * run2 * lumBreath;
+  col += P1 * 0.26 * aurora(uv, aspect, c2 + 0.078, 0.035 * widthBreath, t * 1.45, 7.3, var, 1.2) * (0.75 + 0.25 * run2) * lumBreath;
 
-  // tiny cold sparks, turning very slowly; their field slides with the variation
+  // Tiny cold sparks, turning very slowly; field slides with the variation
   vec2 sp = vec2(uv.x * aspect + tt * 0.003 + var * 7.0, uv.y + var * 3.0);
   float stars = starField(sp, 34.0, 2.0 + var * 11.0, tt, 0.90, 0.042) + 0.7 * starField(sp, 64.0, 6.0 + var * 17.0, tt, 0.88, 0.038);
-  vec3 sc = mix(C0, vec3(0.70, 0.88, 1.0), 0.55);
+  vec3 sc = mix(P0, vec3(0.70, 0.88, 1.0), 0.55);
   col += sc * stars * 0.85 * (0.35 + 0.65 * smoothstep(0.15, 0.75, uv.y));
+
+  return col;
+}
+
+vec3 render(vec2 uvIn, float aspect, float t){
+  float tt = t;
+  float var = clamp(u_variation, 0.0, 1.0);
+  float vp = var * TAU;
+  float useAtm = step(0.5, u_useAtmosphere);
+
+  vec3 P0 = mix(C0, u_pal0, useAtm);
+  vec3 P1 = mix(C1, u_pal1, useAtm);
+  vec3 P2 = mix(C2, u_pal2, useAtm);
+  vec3 P3 = mix(C3, u_pal3, useAtm);
+  vec3 P4 = mix(C4, u_pal4, useAtm);
+  vec3 PFR = mix(vec3(0.012, 0.075, 0.095), u_fringe, useAtm);
+  float fovScale = useAtm > 0.5 ? max(0.5, u_fov) : (1.0 / 0.78);
+  float viewMode = useAtm > 0.5 ? u_viewMode : 0.0;
+  float landscape = useAtm > 0.5 ? u_landscape : 0.0;
+  float motion = useAtm > 0.5 ? u_motion : 0.0;
+
+  // Landscape 1: Mirror Lake — calm Nordic fjord reflection
+  if (landscape > 0.5 && landscape < 1.5) {
+    float hy = 0.425 + 0.004 * sin(uvIn.x * 3.6 + tt * 0.09);
+    float xa = uvIn.x * aspect + var * 1.1;
+    // Soft rolling distant fjord bank fading into mist (never a flat bar)
+    float bankH = 0.009 + 0.024 * fbm3(vec2(xa * 1.85 + 1.4, 2.3)) + 0.014 * pow(max(0.0, sin(xa * 1.05 + 0.4)), 2.0);
+    if (uvIn.y >= hy) {
+      vec2 skyUv = vec2(uvIn.x, clamp((uvIn.y - hy) / (1.0 - hy), 0.0, 1.0));
+      vec3 sky = evalNorthSky(skyUv, aspect, tt, var, vp, P0, P1, P2, P3, P4, PFR, fovScale, viewMode, motion, useAtm);
+      // Soft airglow mist kissing the far shore
+      float shoreGlow = exp(-pow((uvIn.y - hy) / 0.075, 2.0));
+      sky += mix(P3, P2, 0.42) * 0.24 * shoreGlow;
+      float bankMask = smoothstep(hy + bankH + 0.006, hy + bankH - 0.005, uvIn.y);
+      return mix(sky, P4 * 0.38, bankMask * 0.84);
+    } else {
+      float depth = max(0.0, hy - uvIn.y);
+      float nd = clamp(depth / hy, 0.0, 1.0);
+      // Perspective-scaled slow horizontal ripples
+      float wave1 = sin(depth * 105.0 - tt * 0.82 + uvIn.x * 5.0) * (0.003 + 0.014 * nd);
+      float wave2 = (fbm3(vec2(uvIn.x * aspect * 4.5 + tt * 0.028, depth * 16.0 - tt * 0.11)) - 0.5) * (0.014 + 0.036 * nd);
+      // Keep vertical mirror centered in the water so ribbons reflect right in frame
+      float refY = clamp((depth / hy) * 0.78 + wave2 * 0.18, 0.0, 1.0);
+      vec2 ruv = vec2(clamp(uvIn.x + wave1 + wave2 * 0.55, 0.0, 1.0), refY);
+      vec3 refl = evalNorthSky(ruv, aspect, tt, var, vp, P0, P1, P2, P3, P4, PFR, fovScale, viewMode, motion, useAtm);
+      // Calm water absorption + Fresnel glow near waterline
+      float shimmer = 0.88 + 0.12 * sin(depth * 130.0 - tt * 1.05 + uvIn.x * 10.0);
+      vec3 waterBase = P4 * mix(0.62, 0.26, nd);
+      vec3 col = mix(waterBase, refl * 0.88 * shimmer, mix(0.92, 0.58, nd * nd));
+      col += mix(P2, P1, 0.45) * 0.16 * exp(-depth * 22.0) * shimmer;
+      // Soft dark waterline reflection right beneath the distant shore bank
+      float shoreRef = smoothstep(bankH * 0.85 + 0.006, 0.0, depth);
+      col = mix(col, P4 * 0.34, shoreRef * 0.55);
+      return col;
+    }
+  }
+
+  vec3 col = evalNorthSky(uvIn, aspect, tt, var, vp, P0, P1, P2, P3, P4, PFR, fovScale, viewMode, motion, useAtm);
+
+  // Landscape 2: Misty Ridge — two layered Lofoten-style silhouettes with aurora bounce mist
+  if (landscape > 1.5 && landscape < 2.5) {
+    float xa = uvIn.x * aspect + var * 1.6;
+    // Far jagged-but-soft alpine ridge
+    float fNoise = fbm(vec2(xa * 1.65 + 2.1, 4.3));
+    float fPeak = 1.0 - abs(fbm3(vec2(xa * 3.1 + 1.0, 2.7)) * 2.0 - 1.0);
+    float ridgeFar = 0.165 + 0.145 * fNoise + 0.068 * fPeak * fPeak - 0.025 * sin(xa * 1.15);
+    float farMask = smoothstep(ridgeFar + 0.008, ridgeFar - 0.006, uvIn.y);
+    float farRim = exp(-pow((uvIn.y - ridgeFar) / 0.018, 2.0)) * smoothstep(ridgeFar - 0.02, ridgeFar + 0.004, uvIn.y);
+
+    // Soft valley fog between far and near ridges, tinted by aurora scatter
+    float mistY = exp(-pow((uvIn.y - (ridgeFar - 0.045)) / 0.075, 2.0));
+    vec3 mistCol = mix(P3 * 0.65, P1 * 0.34, 0.45) + PFR * 0.10;
+    col = mix(col, mix(P4 * 0.58, mistCol, 0.46), farMask * (0.86 - 0.25 * mistY));
+    col += mix(P1, P0, 0.35) * 0.20 * farRim;
+    col += mistCol * 0.26 * exp(-pow((uvIn.y - (ridgeFar - 0.02)) / 0.08, 2.0)) * (0.65 + 0.35 * fbm3(vec2(xa * 2.0 + tt * 0.025, uvIn.y * 5.0)));
+
+    // Near darker ridge anchoring the bottom edge
+    float nNoise = fbm3(vec2(xa * 2.35 + 7.4, 1.9));
+    float nPeak = 1.0 - abs(vnoise(vec2(xa * 4.5 + 3.0, 5.2)) * 2.0 - 1.0);
+    float ridgeNear = 0.075 + 0.095 * nNoise + 0.042 * nPeak * nPeak + 0.020 * cos(xa * 1.7 + 0.8);
+    float nearMask = smoothstep(ridgeNear + 0.007, ridgeNear - 0.005, uvIn.y);
+    float nearRim = exp(-pow((uvIn.y - ridgeNear) / 0.012, 2.0));
+    col = mix(col, P4 * 0.24, nearMask * 0.96);
+    col += mix(P2, P1, 0.3) * 0.08 * nearRim * (1.0 - nearMask * 0.5);
+  }
+
+  // Landscape 3: Boreal Mist — tapered Lapland spruce silhouettes rising out of glowing ground fog
+  if (landscape > 2.5) {
+    float xa = uvIn.x * aspect + var * 2.3;
+    float hill = 0.128 + 0.048 * sin(xa * 1.35 + 0.7) + 0.030 * fbm3(vec2(xa * 1.8 + 1.2, 3.1));
+    // Tapered organic conifer spires (inverted power cusps instead of rounded bumps)
+    float s1 = pow(max(0.0, 1.0 - abs(sin(xa * 24.0 + 2.4 * vnoise(vec2(xa * 3.8, 1.0))))), 2.1);
+    float s2 = pow(max(0.0, 1.0 - abs(sin(xa * 41.0 + 1.8 * vnoise(vec2(xa * 6.5, 4.0))))), 2.4);
+    float s3 = pow(max(0.0, 1.0 - abs(sin(xa * 67.0 + 1.3 * vnoise(vec2(xa * 11.0, 7.0))))), 1.8);
+    float crown = s1 * 0.52 + s2 * 0.34 + s3 * 0.14;
+    float treeH = hill + crown * 0.072 * (0.45 + 0.65 * vnoise(vec2(xa * 2.9 + 6.0, 2.2)));
+    float treeMask = smoothstep(treeH + 0.005, treeH - 0.003, uvIn.y);
+
+    // Low glowing ground fog hovering delicately over the pines
+    float fogBand = exp(-pow((uvIn.y - (hill + 0.02)) / 0.105, 2.0)) * (0.55 + 0.45 * fbm3(vec2(xa * 2.0 - tt * 0.022, uvIn.y * 4.2)));
+    col += mix(P2 * 0.28, P1 * 0.26, 0.5) * fogBand;
+    col = mix(col, mix(P4 * 0.22, P3 * 0.18, 0.20 * fogBand), treeMask * 0.94);
+    col += mix(P1, PFR, 0.32) * 0.09 * smoothstep(hill - 0.03, hill + 0.06, uvIn.y) * treeMask * fogBand;
+  }
 
   return col;
 }
